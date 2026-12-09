@@ -107,7 +107,8 @@ scripts/                 One runnable entry point per step (run_step1_baseline.p
                         export_graph_comparison.py (data for the web console's network view),
                         predict_mof.py, export_model_predictions.py, evaluate_new_mof_predictions.py
                         run_demo.sh (starts the web app with the Live Demo) and export_graph_sample.py
-                        (the real 140-MOF graph piece behind the Explorer's hover view).
+                        (the real 140-MOF graph piece behind the Explorer's hover view),
+                        check_dataset_columns.py and evaluate_unseen_linkers.py (supervisor's checks).
 notebooks/               colab_setup.ipynb — Colab-only setup (Drive mount, dependency install),
                         kept out of src/ so core library code stays platform-agnostic.
 data/
@@ -308,6 +309,30 @@ The residual GCN is unaffected, GraphSAGE loses about 0.01-0.015 R², and the pl
 The 400-MOF sample scores lower than the full test set, so only the difference is meaningful. Not yet measured: other k values and
 linkers that appear in no training MOF.
 
+### Unseen linkers and interval calibration
+
+Added 2026-12-09. `scripts/evaluate_unseen_linkers.py` keeps all MOFs with the same linker (RDKit canonical SMILES, no
+stereochemistry; 3,101 linkers) in one partition: train 60%, validation 10%, calibration 15%, test 15%. A random split of the same
+sizes is the reference. Settings are those chosen earlier; 5 seeds. Ranges below are the mean R² across the six models
+(Extra Trees, Random Forest, two graph GNNs and their no-edge versions).
+
+| Inputs | Random split R² | Unseen-linker R² |
+|---|---|---|
+| Linker + metal + 2 pore columns | 0.86 | 0.80-0.82 |
+| Linker + metal only | 0.48-0.53 | 0.24-0.34 |
+
+- Without the pore columns, accuracy drops sharply for linkers not seen in training.
+- Graph edges give no improvement over the no-edge versions on unseen linkers.
+- With a separate calibration set, the 90% intervals cover about 89-91% of unseen-linker test MOFs, but only 20-43% of those with
+  PLD of 8 Å or more.
+- The saved demo models' intervals were calibrated on the validation set, which was also used for early stopping and model choice.
+- These random-split scores are lower than those above because training uses 60% of the data here.
+
+**Pore columns** (`scripts/check_dataset_columns.py`): the target is not among the inputs. `Largest Free Sphere` is very close to
+`Largest Cavity Diameter` (r = 0.995), and PLD is smaller than both. What that column physically is remains to be reviewed.
+
+Full tables, scatter plots and split assignments: [results/generalisation_checks/](results/generalisation_checks/README.md).
+
 ### Experiment runs
 
 | Run | Script / notebook | Output |
@@ -330,6 +355,8 @@ linkers that appear in no training MOF.
 | Saved demo models (286: trees, no-edge GNNs, GNNs on 5 graphs x k x pruning, both input modes) | `MOFSemNet_server_save_models.ipynb` | `outputs/models/mofsemnet_models/` (git-ignored) |
 | Per-MOF predictions of all saved models | `scripts/export_model_predictions.py` | `outputs/results/predictions_all_models.csv.gz`, `results/predictions/` |
 | Accuracy when a test MOF is predicted as a new MOF | `scripts/evaluate_new_mof_predictions.py` | `results/predictions/new_mof_accuracy.csv` |
+| Pore-column check | `scripts/check_dataset_columns.py` | `results/generalisation_checks/` |
+| Unseen-linker split, separately calibrated intervals (5 seeds) | `scripts/evaluate_unseen_linkers.py` | `results/generalisation_checks/` |
 
 `results/` is the tracked copy of all result CSVs with `MANIFEST.csv`; regenerate it with `scripts/export_traceable_results.py` (see `results/README.md`).
 
@@ -387,7 +414,7 @@ moving network background on every view (metal nodes, linker hexagons and plain 
 | Part | What it shows |
 |---|---|
 | **Landing page** | Thesis topic, student and supervisor, a 3D MOF crystal (drag to rotate), key numbers, "Enter the MOF world" |
-| **Live Demo** | Pick a metal (all 53) and a linker (any SMILES; a live RDKit drawing shows its formula and whether it is in the data), choose linker + metal only or + pore geometry (LCD, LFS), the graph the GNNs use (fingerprint, ChemBERTa, MolT5, hybrid ChemBERTa / MolT5), k (3, 5, 10) and Black Hole pruning (none, keep 30% / 50%). Returns the predicted PLD with its 90% conformal interval and a leaderboard of 11 saved models ranked by test R² (5 tree models, 3 no-edge GNNs, 3 GNNs on the chosen graph), how much the models agree, known MOFs with the same linker and metal, and the most similar known MOFs |
+| **Live Demo** | Pick a metal (all 53) and a linker (any SMILES; a live RDKit drawing shows its formula and whether it is in the data), choose linker + metal only or + pore geometry (LCD, LFS), the graph the GNNs use (fingerprint, ChemBERTa, MolT5, hybrid ChemBERTa / MolT5), k (3, 5, 10) and Black Hole pruning (none, keep 30% / 50%). Returns the predicted PLD with its 90% conformal interval and a leaderboard of 11 saved models ranked by test R² (5 tree models tagged "no graph", 3 GNNs tagged "no edges", 3 GNNs tagged with the chosen graph, e.g. "ChemBERTa graph"), how much the models agree, known MOFs with the same linker and metal, and the most similar known MOFs |
 | **Research Explorer** | The data, the pipeline with the architecture diagram, the graphs (a real 140-MOF piece of the fingerprint graph for k = 3 / 5 / 10 with Black Hole 30% on and off: hover a MOF for its metal, linker, PLD / LCD / LFS, how many MOFs share the linker, its edges in the full graph, whether Black Hole keeps it, and its neighbours with their PLD and similarity; data from `scripts/export_graph_sample.py` -> `frontend/public/graph_sample.json`; fingerprint vs semantic, ChemBERTa / MolT5, where hovering a linker highlights it and its neighbours in both panels and shows its formula, MOFs and metals, PLD mean and range, and how many neighbours the two graphs share; linker facts in `frontend/public/linker_info.json`, also written by `export_graph_sample.py`), results, the decision tree, the embedder (the 10 nearest known linkers by ChemBERTa, MolT5 or fingerprint for 6 example linkers; hovering a row shows the linker's structure, formula, MOFs and metals, PLD mean and range against the chosen linker, and its rank in the other two representations), the plan and research questions, trust (SHAP, LIME, GNNExplainer, conformal intervals), the literature (clickable paper groups) and progress (work packages and milestones, read live from `content/progress.yaml`) |
 
 The Live Demo uses two endpoints: `POST /api/demo/predict` (`backend/app/api/routes_predict.py` -> `src/demo/predictor.py`; a new MOF
@@ -460,6 +487,19 @@ Open `http://localhost:5173`.
 `npm run build` in `frontend/` and reload. The page is sent with `Cache-Control: no-cache`, so
 browsers pick up a rebuild on the next load; only the content-hashed files under `assets/` are
 cached long-term.
+
+### Deploying on Google Cloud (shareable link with a password)
+
+`docs/DEPLOY_GCP.md` is a step-by-step guide: one `e2-standard-2` VM (8 GB RAM), the Docker image from `Dockerfile.webapp`,
+and `deploy/gcp/` (Caddy for HTTPS and a shared password, plus a compose file). It costs about $50 a month if the VM runs
+24 hours a day, much less if it is stopped when unused. Tested locally on 2026-12-06: the image builds (3.6 GB, CPU-only PyTorch,
+Python 3.13), the container serves the page and real predictions (about 1.7 GB RAM in use, a new linker embedded live), and the
+Caddy layer returns 401 without the password and 200 with it.
+
+**Live since 2026-12-06** on a Google Cloud `e2-standard-2` VM in Frankfurt (`europe-west3-a`), behind HTTPS (Let's Encrypt certificate
+via an `sslip.io` name) and one shared login for the supervisor. Checked from outside: without the password the site answers 401, the
+certificate is valid, and the container is healthy. The address and password are deliberately not written in this public repository;
+they are sent to the supervisor directly. Stop the VM when it is not needed (`gcloud compute instances stop mofsemnet --zone=europe-west3-a`).
 
 ### Deploying
 

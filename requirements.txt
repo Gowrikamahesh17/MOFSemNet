@@ -39,6 +39,9 @@ lime==0.2.0.1
 
 # Gradient-boosted baseline (Step 5 extras) that Step 6 also explains
 xgboost==3.4.1
+# Other tree libraries whose saved models the Live Demo loads (src/demo/predictor.py); versions match the training server.
+lightgbm==4.7.0
+catboost==1.2.10
 
 # Data handling / numerics
 pandas==2.3.3

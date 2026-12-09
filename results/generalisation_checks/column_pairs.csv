@@ -1,0 +1,4 @@
+column_a,column_b,pearson,spearman,pct_exactly_equal,pct_within_0.01_A,pct_within_0.1_A,pct_within_0.5_A,pct_a_below_b,pct_a_above_b,median_abs_diff_A,max_abs_diff_A
+Pore Limiting Diameter,Largest Free Sphere,0.8718,0.9104,0.0000,0.0140,0.5036,9.8419,99.9930,0.0070,1.2202,24.3234
+Pore Limiting Diameter,Largest Cavity Diameter,0.8666,0.9071,0.0000,0.0070,0.4617,7.9253,100.0000,0.0000,1.3036,24.3234
+Largest Free Sphere,Largest Cavity Diameter,0.9950,0.9950,37.1503,59.0655,84.6670,95.9919,62.8497,0.0000,0.0050,10.9918
