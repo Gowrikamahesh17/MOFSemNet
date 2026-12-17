@@ -1,0 +1,82 @@
+{
+ "settings": {
+  "ALPHA": 0.1,
+  "EPOCHS": 250,
+  "FRACTIONS": {
+   "test": 0.15,
+   "calibration": 0.15,
+   "validation": 0.1
+  },
+  "GNN_SETTINGS": {
+   "graphsage": {
+    "hidden": 256,
+    "layers": 2,
+    "dropout": 0.5,
+    "lr": 0.01,
+    "weight_decay": 0.001
+   },
+   "residual_gcn": {
+    "hidden": 256,
+    "layers": 1,
+    "dropout": 0.5,
+    "lr": 0.01,
+    "weight_decay": 0.001
+   }
+  },
+  "GRAPHS": [
+   [
+    "residual_gcn",
+    "semantic_molt5",
+    10
+   ],
+   [
+    "graphsage",
+    "hybrid_chemberta",
+    3
+   ]
+  ],
+  "HF_IDS": {
+   "chemberta": "seyonec/ChemBERTa-zinc-base-v1",
+   "molt5": "laituan245/molt5-base"
+  },
+  "HYBRID_BETA": 0.5,
+  "MODES": [
+   "with_pore",
+   "chemistry_only"
+  ],
+  "PATIENCE": 25,
+  "SEEDS": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "SPLIT_TYPES": [
+   "linker",
+   "random"
+  ],
+  "TREES": [
+   "extra_trees",
+   "random_forest"
+  ],
+  "TREE_SETTINGS": {
+   "n_estimators": 300,
+   "max_features": 0.3,
+   "min_samples_leaf": 1
+  }
+ },
+ "data_sha256": "e23a42e742099b4c94ae55fb29f51678fa5d9f4a91923ca753143d60638451e8",
+ "smoke": false,
+ "environment": {
+  "python": "3.13.7",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "torch": "2.6.0",
+  "torch_geometric": "2.6.1",
+  "scikit-learn": "1.8.0",
+  "numpy": "2.2.6",
+  "pandas": "2.3.3",
+  "rdkit": "2025.09.6",
+  "device": "cpu"
+ }
+}

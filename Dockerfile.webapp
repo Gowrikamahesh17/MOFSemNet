@@ -17,18 +17,21 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- Stage 2: backend runtime, serving the built frontend ----
-FROM python:3.11-slim AS runtime
+FROM python:3.13-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libxrender1 \
     libxext6 \
+    libexpat1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 # ML pipeline dependencies first (the backend imports src.language.embeddings for the live
 # demo), then the backend's own.
+# CPU-only PyTorch first (the default Linux wheel bundles CUDA and is several GB larger); requirements.txt then sees torch as satisfied.
+RUN pip install --no-cache-dir torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/requirements.txt ./backend-requirements.txt
@@ -44,6 +47,8 @@ ENV MOFSEMNET_CONTENT_DIR=/app/content \
     MOFSEMNET_DATA_DIR=/app/data \
     MOFSEMNET_OUTPUTS_DIR=/app/outputs \
     MOFSEMNET_PAPERS_DIR=/app/papers \
+    HF_HOME=/app/hf_cache \
+    PYTHONPATH=/app \
     PYTHONUNBUFFERED=1
 
 EXPOSE 8000

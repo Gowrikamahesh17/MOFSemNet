@@ -1,0 +1,9 @@
+split,mode,model,k,graph,r2_minus_baseline_mean,r2_minus_baseline_std,mae_minus_baseline_mean,mae_minus_baseline_std,rmse_minus_baseline_mean,rmse_minus_baseline_std
+linker,chemistry_only,graphsage,3,hybrid_chemberta,0.0003,0.0557,-0.0168,0.0876,0.0026,0.0945
+linker,chemistry_only,residual_gcn,10,semantic_molt5,0.0059,0.0080,-0.0099,0.0205,-0.0115,0.0160
+linker,with_pore,graphsage,3,hybrid_chemberta,-0.0047,0.0117,-0.0003,0.0289,0.0123,0.0379
+linker,with_pore,residual_gcn,10,semantic_molt5,0.0003,0.0062,-0.0047,0.0075,-0.0013,0.0225
+random,chemistry_only,graphsage,3,hybrid_chemberta,0.0202,0.0252,-0.0073,0.0182,-0.0456,0.0581
+random,chemistry_only,residual_gcn,10,semantic_molt5,0.0106,0.0098,-0.0153,0.0241,-0.0232,0.0218
+random,with_pore,graphsage,3,hybrid_chemberta,-0.0007,0.0025,0.0081,0.0056,0.0029,0.0089
+random,with_pore,residual_gcn,10,semantic_molt5,-0.0005,0.0039,0.0044,0.0116,0.0018,0.0154

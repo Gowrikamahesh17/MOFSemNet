@@ -1,532 +1,344 @@
 # MOFSemNet
 
 **Language-Model-Enriched Graph Learning with Black Hole Sparsification for Metal-Organic Framework Property Prediction**
-(Master's thesis, Gowrika Mahesh; supervisor Prof. Mehrdad Jalali)
 
-Master's thesis project that predicts the Pore Limiting Diameter (PLD) of Metal-Organic Frameworks as a continuous
-value (regression). Earlier research on the same data (**MOFQuantumNet**, a reproduction of MOFGalaxyNet, which also covered
-classification) used a fingerprint-similarity graph + GNN and found that non-graph baselines (Random Forest, k-NN) beat every
-GNN configuration, because the similarity graph was built from information already present in each node's own features.
+Master's thesis project by Gowrika Mahesh (SRH University Heidelberg), supervised by Prof. Dr. Mehrdad Jalali.
+Licence: Apache-2.0.
 
-This thesis tests two questions on the same 14,296-MOF dataset:
+The project predicts the **Pore Limiting Diameter (PLD, Å)** of 14,296 metal-organic frameworks (MOFs) as a continuous value
+from the linker (SMILES) and the metal, with and without two pore-geometry columns. It asks two questions:
 
-1. Does a similarity graph built from a **different** kind of information — embeddings from a
-   pretrained chemical language model (ChemBERTa / MolT5) over linker SMILES — finally give a
-   GNN a genuine edge over non-graph baselines?
-2. Does **Black Hole sparsification** (gravity-based graph pruning, reused from the prior work)
-   still preserve accuracy on these new graph types, compared to random and k-center sampling
-   baselines?
+1. Does a similarity graph built from **language-model embeddings** of the linkers (ChemBERTa, MolT5) give a graph neural
+   network (GNN) an advantage over non-graph baselines and over the same GNN with no edges?
+2. Does **Black Hole sparsification** (gravity-based graph pruning) keep accuracy on these graphs?
 
-## Pipeline
+The baseline is MOFGalaxyNet turned into a regression model (fingerprint-similarity graph, no language model).
 
-```mermaid
-graph TD
-    s1["Step 1
-Baseline reproduction
-(RF / k-NN / GCN / GraphSAGE / GAT
-on Tanimoto graph)"] --> s5
-    s2["Step 2
-Language embeddings
-(ChemBERTa / MolT5)"] --> s3a["Fingerprint graph"]
-    s2 --> s3b["Semantic graph"]
-    s2 --> s3c["Hybrid graph"]
-    s3a --> s4["Step 4
-Sparsification
-(Black Hole vs. random vs. k-center
-@ 30% / 50% retention)"]
-    s3b --> s4
-    s3c --> s4
-    s4 --> s5["Step 5
-Model comparison
-(RF / MLP vs. GCN / GraphSAGE,
->=5 seeds, MAE/RMSE/R2 + efficiency)"]
-    s5 --> s6["Step 6
-Explainability
-(SHAP, embedding ablation,
-confidence calibration)"]
-    s6 --> report["Thesis report
-(reports/)"]
-```
+## Contents
 
-(Source: `docs/architecture.mmd`, regenerated with `python scripts/generate_architecture_diagram.py`.)
+1. [Main findings](#1-main-findings)
+2. [Where to find what](#2-where-to-find-what)
+3. [Data](#3-data)
+4. [Methods](#4-methods)
+5. [Results](#5-results)
+6. [Limitations](#6-limitations)
+7. [Reproducing the results](#7-reproducing-the-results)
+8. [Repository layout](#8-repository-layout)
+9. [Web app](#9-web-app)
+10. [Development](#10-development)
 
-## Scope guardrails
+## 1. Main findings
 
-- **One dataset**: the large, 14,296-MOF set (`data/raw/MOFCSD.csv`). Fixed train/val/test
-  splits; the test set is never touched until final evaluation.
-- **One target**: continuous PLD. Never used as an input feature anywhere downstream.
-- **Two pretrained language models wired in** (ChemBERTa, MolT5) so they can be compared against
-  each other, but any single run embeds with exactly one, chosen via config.
-- **At most two GNN architectures** (GCN, GraphSAGE) and **two retention levels** (30%, 50%).
-- No literature mining, generative design, data augmentation, or additional target properties.
+All numbers are test-set R² (mean over seeds) unless stated otherwise.
 
-## Tech stack
+- **Tree models are the strongest.** With the two pore columns, tuned Extra Trees reach R² 0.900 on the random test set;
+  the best GNNs reach 0.88.
+- **No GNN with a graph beats the same GNN with no edges.** This holds for the fingerprint, semantic (ChemBERTa, MolT5) and hybrid
+  graphs, for k = 3, 5, 10, with and without Black Hole pruning (one exception on the hub test set, see [FINDINGS](results/FINDINGS.md)).
+- **The semantic layer gives no consistent gain over the MOFGalaxyNet-regression baseline**, on the random split, the hub test set and
+  unseen linkers.
+- **The pore columns carry most of the signal.** Without them, R² falls from about 0.9 to about 0.6 on a random split, and to
+  0.24–0.34 on unseen linkers.
+- **Generalisation to unseen linkers is much weaker** than on a random split, especially without the pore columns (section 5.2).
+- **90% prediction intervals** cover about 89–91% of unseen-linker test MOFs on average, but only 20–43% of the large-pore
+  MOFs (PLD of 8 Å or more) (section 5.3).
 
-| Concern | Library |
+## 2. Where to find what
+
+| You need | Go to |
 |---|---|
-| Deep learning / GNNs | PyTorch, PyTorch Geometric |
-| Pretrained language models | Hugging Face `transformers` (ChemBERTa, MolT5) |
-| Classical ML, k-center | scikit-learn |
-| Cheminformatics | RDKit |
-| Graph construction / community detection | NetworkX |
-| Explainability | SHAP |
-| Testing | pytest |
+| Dataset description and checks of the pore columns | [Section 3](#3-data), [results/1_column_check/](results/1_column_check/) |
+| Methods for a methods section | [Section 4](#4-methods); code in [src/experiments/](src/experiments/) and `src/` |
+| Unseen-linker results with 90% intervals (tables, splits, per-seed values) | [results/2_unseen_linkers/](results/2_unseen_linkers/README.md) |
+| MOFSemNet against the MOFGalaxyNet-regression baseline | [results/3_mofgalaxynet_baseline/](results/3_mofgalaxynet_baseline/README.md) |
+| All earlier findings (tuning, graphs, pruning, explainability), with numbers | [results/FINDINGS.md](results/FINDINGS.md) |
+| Raw per-run CSVs of every experiment, with script, configuration, data hash and seed | [results/](results/README.md) and [results/MANIFEST.csv](results/MANIFEST.csv) |
+| Figures | [results/1_column_check/column_scatter.png](results/1_column_check/column_scatter.png); explainability figures in [frontend/public/step6/](frontend/public/step6/) |
+| Running the checks again, or on a server | [Section 7](#7-reproducing-the-results) |
+| Dated notes of what was done and decided | [reports/logs/](reports/logs/) |
+| Literature notes | [papers/README.md](papers/README.md) |
+| Interactive demo | [Section 9](#9-web-app) |
 
-## Folder structure
+## 3. Data
 
-```
-src/
-  baseline/            Step 1 — ported as-is from the earlier research repo (data ingestion,
-                        feature engineering, fingerprint graph, Black Hole sparsification,
-                        GCN/GraphSAGE/GAT training loop, RF/k-NN baselines).
-  common/               Central config (RuntimeConfig), device resolution, shared logging,
-                        exceptions — everything Steps 2-6 read from instead of hardcoding —
-                        plus structure_svg.py (RDKit linker drawings for the web console).
-  language/             Step 2 — ChemBERTa/MolT5 embedders, disk-cached embedding factory,
-                        separate metal one-hot representation.
-  graphs/                Step 3 — fingerprint / semantic / hybrid graph builders.
-  sparsification_baselines/  Step 4's comparison points — random and k-center sampling
-                        (Black Hole itself lives in src/baseline/, reused unmodified).
-  evaluation/            Step 5 — seed aggregation, efficiency tracking, the full
-                        RF/MLP/GCN/GraphSAGE x graph type x sparsification x retention sweep.
-  models/                Non-graph baselines that aren't part of the Step 1 port (MLP), plus
-                        gnn_residual.py (residual GCN used in the Step 5b diagnostics).
-  explainability/        Step 6 — SHAP (with an additivity check), embedding ablation, split-conformal
-                        confidence intervals, fragment mapping of fingerprint bits, and explainers for
-                        XGBoost / GNNs (model_explainers.py: SHAP, GNNExplainer, LIME).
-  demo/                  predictor.py (MOFPredictor) — predicts the PLD of a new linker + metal with the saved
-                        models; used by scripts/predict_mof.py and the Live Demo endpoint.
-tests/                   Mirrors src/. tests/baseline/ was ported alongside its source; every
-                        other directory has real tests where the module is testable offline,
-                        and network-gated tests for the two pretrained models.
-scripts/                 One runnable entry point per step (run_step1_baseline.py ...
-                        run_step6_explainability.py, run_step6b_explainers.py,
-                        run_step6c_gnn_explainers.py, run_step6d_embedding_shap.py), results export / comparison scripts
-                        (export_traceable_results.py, build_mofgalaxynet_comparison.py), plus
-                        generate_architecture_diagram.py and
-                        export_graph_comparison.py (data for the web console's network view),
-                        predict_mof.py, export_model_predictions.py, evaluate_new_mof_predictions.py
-                        run_demo.sh (starts the web app with the Live Demo) and export_graph_sample.py
-                        (the real 140-MOF graph piece behind the Explorer's hover view),
-                        check_dataset_columns.py and evaluate_unseen_linkers.py (supervisor's checks).
-notebooks/               colab_setup.ipynb — Colab-only setup (Drive mount, dependency install),
-                        kept out of src/ so core library code stays platform-agnostic.
-data/
-  raw/                  Input data (MOFCSD.csv).
-  processed/             Cached graphs (Step 3/4 output).
-  embeddings/            Cached language-model embeddings (Step 2 output).
-outputs/
-  logs/                  Per-module log files (src.common.logging_setup).
-  figures/, results/, models/   Generated plots, comparison tables, checkpoints (git-ignored).
-results/                 Tracked copy of the result CSVs with MANIFEST.csv (script, configuration, data
-                        version, seeds per file) and its own README — see results/README.md.
-papers/                  Literature review PDFs + a short notes file per paper (see
-                        papers/README.md) — kept for traceable citations.
-reports/
-  logs/                  Dated progress-log entries, one per work session (see reports/README.md)
-                        — the raw material the final thesis report gets written from.
-docs/                    Generated architecture diagram source (architecture.mmd), ADDING_CONTENT.md and
-                        DEPLOYMENT.md for the web console below, THESIS_PROGRESS_SUMMARY.md/.pdf and
-                        ui_mockup/ (the design the new UI follows).
+| | |
+|---|---|
+| File | `data/raw/MOFCSD.csv` (SHA-256 `e23a42e742099b4c94ae55fb29f51678fa5d9f4a91923ca753143d60638451e8`) |
+| Origin | Supplied with the supervisor's Black Hole repository; the MOFs come from the Cambridge Structural Database. The file carries no column documentation |
+| Size | 14,296 MOFs, 53 metals, 3,193 distinct linker SMILES (3,101 after canonicalisation without stereochemistry) |
+| Missing values | None |
 
-content/                 Content for the web console — architecture.yaml, papers.yaml,
-                        plan.yaml, progress.yaml, results/step{1..6}.yaml, and the generated
-                        graph_comparison_<model>.json. See "Web console".
-backend/                 FastAPI app serving the web console's API. See "Web console".
-frontend/                Web app: public/mofworld.html (landing page, Live Demo, Research Explorer).
-                        See "Web console".
-Dockerfile.webapp        Builds the web console (separate from the root Dockerfile, which
-                        packages the ML pipeline/test environment — see "Web console").
-docker-compose.yml       `docker compose up -d --build` runs the web console.
-```
+Columns: `refcode` (index), `linker SMILES`, `metal`, `Largest Cavity Diameter`, `Pore Limiting Diameter` (**the target**),
+`Largest Free Sphere`.
 
-## Setup
+PLD (Å): mean 3.32, median 2.42, range 0.0–71.5. Size classes used for stratified reporting: nonporous (< 2.4 Å) 7,106 MOFs,
+small (2.4–4) 2,840, medium (4–8) 3,540, large (≥ 8) 810.
 
-### Local (personal machine / university server)
+Preprocessing: the invalid linker SMILES `F[Si](F)(F)(F)(F)F` (3 rows) is replaced by benzene (`c1ccccc1`), as in the earlier research. One further
+SMILES (a silicon complex, 2 rows) cannot be parsed by RDKit and gets an all-zero fingerprint.
+
+**Pore columns.** The target is not among the inputs and is not copied into them
+([results/1_column_check/](results/1_column_check/)):
+
+| Pair | Pearson | Exactly equal | Within 0.1 Å | First below second |
+|---|---|---|---|---|
+| PLD / Largest Free Sphere | 0.872 | 0.0% | 0.5% | 99.99% |
+| PLD / Largest Cavity Diameter | 0.867 | 0.0% | 0.5% | 100% |
+| Largest Free Sphere / Largest Cavity Diameter | 0.995 | 37.2% | 84.7% | 62.8% (never above) |
+
+The ordering PLD < `Largest Free Sphere` ≤ `Largest Cavity Diameter` matches Zeo++'s Df ≤ Dif ≤ Di (largest free sphere, largest included
+sphere along the free path, largest included sphere), so the middle column may be mislabelled. This is an **open question** to be
+settled with the supervisor. Evidence that the `Pore Limiting Diameter` column is the Zeo++ PLD: for SABVUN01 (6.32762 Å) and VELVOY (3.40894 Å) it equals the values published in
+Jalali et al., J. Cheminformatics 15:94 (2023). Both pore columns come from the geometry of a known crystal structure, so they are
+not available for a MOF that has not been built; the "without pore columns" models are the realistic ones for screening.
+
+## 4. Methods
+
+**Inputs.** 1,024-bit Morgan fingerprint of the linker (radius 2), one-hot metal (53), and optionally the two pore columns
+(1,079 inputs with them, 1,077 without). PLD is never an input. The pore columns are z-scored for the GNNs.
+
+**Graphs.** Each MOF is a node. Edges join each MOF to its k most similar MOFs (k = 3, 5, 10). Similarity:
+
+| Graph | Similarity |
+|---|---|
+| Baseline / MOFGalaxyNet (`cs2`) | 0.9 × Tanimoto on fingerprints + 0.1 × same metal |
+| Fingerprint | Tanimoto on fingerprints |
+| Semantic | Cosine on mean-pooled ChemBERTa (`seyonec/ChemBERTa-zinc-base-v1`) or MolT5 (`laituan245/molt5-base`) embeddings of the linker SMILES |
+| Hybrid | 0.5 × semantic + 0.5 × Tanimoto |
+
+Black Hole sparsification (retaining 30% or 50% of the nodes) scores nodes by gravity (degree and betweenness centrality and edge
+weight sum), per Louvain community, stratified by PLD class.
+
+**Models.** Trees: Extra Trees, Random Forest (300 trees, `max_features` 0.3), XGBoost, LightGBM, CatBoost. GNNs (PyTorch Geometric):
+GCN, GraphSAGE and a residual GCN, each also run with **no edges**. GNNs train with Adam, at most 250 epochs, early stopping on the
+validation MOFs (patience 25), standardised target. Hyperparameters were chosen on validation data in earlier tuning runs
+and are not tuned again in the unseen-linker evaluation ([src/experiments/config.py](src/experiments/config.py)).
+
+**Splits.**
+
+| Split | Definition | Used by |
+|---|---|---|
+| Random test set | 15% of MOFs at random (2,144; `split_state` 42); 15% of the rest for validation | Earlier experiments, demo models |
+| Hub test set | High-gravity MOFs of each Louvain community (664 in the repository code, 680 in the server notebook) | Earlier experiments; may favour Black Hole, see section 6 |
+| Unseen-linker split | All MOFs with the same linker (RDKit canonical SMILES without stereochemistry) go to the same partition: train 60%, validation 10%, calibration 15%, test 15%; seeds 0–4 | Section 5.2 and 5.3 |
+| Random split (reference) | The same four partitions and sizes, drawn at random | Section 5.2 |
+
+Partition sizes of the unseen-linker split (identical for every seed; see `split_counts.csv`): train 8,578 MOFs, validation 1,430,
+calibration 2,144, test 2,144; unique linkers per seed 1,725–2,081 (train), 200–377 (validation), 412–541 (calibration), 343–521 (test);
+no linker appears in two partitions.
+
+**Metrics.** MAE, RMSE (both in Å) and R² on the test MOFs, mean ± standard deviation over seeds.
+
+**Prediction intervals.** Split-conformal: the half-width q is the ⌈0.9 (n+1)⌉-th smallest absolute residual on the calibration
+MOFs, and the interval is prediction ± q. Calibration MOFs are used for nothing else (not for fitting, early stopping or model
+choice). The saved demo models use the validation MOFs instead (see section 6).
+
+## 5. Results
+
+### 5.1 Earlier experiments (random and hub test sets)
+
+R² of the best tuned models, mean of seeds 0–4, with the two pore columns ([full table and further experiments](results/FINDINGS.md)):
+
+| Model | Random test set | Hub test set |
+|---|---|---|
+| Extra Trees | 0.8998 | 0.9044 |
+| XGBoost | 0.8972 | 0.8499 |
+| Random Forest (tuned) | 0.8950 | 0.8993 |
+| Residual GCN, no edges | 0.8816 | 0.8725 |
+| Residual GCN, MOFGalaxyNet graph (k = 3) | 0.8790 | 0.8680 |
+| GCN, MOFGalaxyNet graph (k = 3) | 0.6381 | 0.4100 |
+
+Without the pore columns the best tree reaches R² 0.613 (random) and 0.651 (hub), the best graph GNN 0.594 and 0.588.
+
+### 5.2 Unseen linkers
+
+Mean ± standard deviation over 5 seeds. "Random split" is the same procedure and partition sizes with MOFs assigned at random.
+MAE, RMSE, coverage and width refer to the unseen-linker test set. Because calibration has its own 15%, training uses 60% of the
+data here, so the random-split scores are lower than in section 5.1.
+
+**With the two pore columns**
+
+| Model | Graph | Random split R² | Unseen-linker R² | MAE (Å) | RMSE (Å) | 90% coverage | 90% width (Å) |
+|---|---|---|---|---|---|---|---|
+| Extra Trees | (no graph) | 0.858 ± 0.019 | 0.810 ± 0.014 | 0.73 ± 0.10 | 1.22 ± 0.18 | 0.904 | 3.44 |
+| Random Forest | (no graph) | 0.862 ± 0.025 | 0.818 ± 0.022 | 0.73 ± 0.10 | 1.19 ± 0.17 | 0.900 | 3.36 |
+| Residual GCN | no edges | 0.864 ± 0.019 | 0.816 ± 0.025 | 0.76 ± 0.08 | 1.20 ± 0.13 | 0.909 | 3.68 |
+| Residual GCN | MOFGalaxyNet graph | 0.861 ± 0.015 | 0.815 ± 0.025 | 0.76 ± 0.08 | 1.20 ± 0.13 | 0.910 | 3.71 |
+| Residual GCN | MolT5 semantic graph, k=10 | 0.861 ± 0.015 | 0.816 ± 0.024 | 0.76 ± 0.08 | 1.19 ± 0.13 | 0.911 | 3.71 |
+| GraphSAGE | no edges | 0.861 ± 0.015 | 0.816 ± 0.026 | 0.76 ± 0.08 | 1.19 ± 0.13 | 0.910 | 3.69 |
+| GraphSAGE | MOFGalaxyNet graph | 0.858 ± 0.019 | 0.808 ± 0.027 | 0.80 ± 0.09 | 1.22 ± 0.15 | 0.902 | 3.68 |
+| GraphSAGE | ChemBERTa hybrid graph, k=3 | 0.857 ± 0.019 | 0.803 ± 0.031 | 0.80 ± 0.09 | 1.23 ± 0.14 | 0.904 | 3.84 |
+
+**Without the pore columns (linker + metal only)**
+
+| Model | Graph | Random split R² | Unseen-linker R² | MAE (Å) | RMSE (Å) | 90% coverage | 90% width (Å) |
+|---|---|---|---|---|---|---|---|
+| Extra Trees | (no graph) | 0.480 ± 0.045 | 0.242 ± 0.073 | 1.61 ± 0.17 | 2.43 ± 0.31 | 0.886 | 6.70 |
+| Random Forest | (no graph) | 0.535 ± 0.028 | 0.280 ± 0.086 | 1.60 ± 0.18 | 2.37 ± 0.30 | 0.888 | 6.59 |
+| Residual GCN | no edges | 0.507 ± 0.035 | 0.334 ± 0.084 | 1.59 ± 0.17 | 2.27 ± 0.23 | 0.897 | 6.43 |
+| Residual GCN | MOFGalaxyNet graph | 0.516 ± 0.028 | 0.329 ± 0.076 | 1.60 ± 0.17 | 2.28 ± 0.23 | 0.896 | 6.44 |
+| Residual GCN | MolT5 semantic graph, k=10 | 0.527 ± 0.031 | 0.335 ± 0.082 | 1.59 ± 0.17 | 2.27 ± 0.23 | 0.895 | 6.41 |
+| GraphSAGE | no edges | 0.521 ± 0.033 | 0.340 ± 0.079 | 1.58 ± 0.16 | 2.26 ± 0.24 | 0.900 | 6.55 |
+| GraphSAGE | MOFGalaxyNet graph | 0.509 ± 0.036 | 0.318 ± 0.087 | 1.63 ± 0.18 | 2.30 ± 0.26 | 0.907 | 6.80 |
+| GraphSAGE | ChemBERTa hybrid graph, k=3 | 0.529 ± 0.049 | 0.318 ± 0.077 | 1.61 ± 0.22 | 2.30 ± 0.27 | 0.900 | 6.58 |
+
+- With the pore columns, R² drops from about 0.86 (random split) to 0.80–0.82 (unseen linkers). Without them it drops from
+  0.48–0.53 to 0.24–0.34.
+- On unseen linkers, a GNN with a graph is not better than the same GNN with no edges, and semantic graphs are not better than the
+  MOFGalaxyNet graph (every difference is smaller than the spread over seeds; [paired comparison](results/3_mofgalaxynet_baseline/README.md)).
+- Differences between the models are mostly within one standard deviation; the choice of Extra Trees, Random Forest or a GNN is not
+  settled by these runs.
+
+### 5.3 Prediction intervals on unseen linkers
+
+Overall coverage of the nominal 90% intervals is 0.89–0.91 for every row of the tables above. By PLD class (lowest to highest
+over those rows, mean over seeds):
+
+| Inputs | below 2.4 Å | 2.4–4 Å | 4–8 Å | 8 Å and above |
+|---|---|---|---|---|
+| with pore columns | 95%–96% | 91%–94% | 84%–90% | 33%–43% |
+| without | 94%–96% | 96%–97% | 82%–88% | 20%–36% |
+
+One width for all MOFs over-covers small pores and under-covers large ones.
+
+## 6. Limitations
+
+- **Settings were chosen on the original random split.** Hyperparameters and the choice of "strongest" models come from validation
+  data of the random split and were not tuned again for unseen linkers.
+- **Hub test set.** It is selected with the same gravity ranking as Black Hole pruning and may favour Black Hole.
+- **Graphs are transductive.** All MOFs, including test MOFs, are nodes of the graph (their inputs, not their PLD values, are visible).
+- **Pore columns.** Their labelling is an open question (section 3), and they need the crystal structure.
+- **Demo intervals.** The saved models behind the web app calibrate their intervals on the validation MOFs, which were also used for early
+  stopping and model choice; the separate calibration set of section 5.3 is not used there yet.
+- **Near-duplicate structures.** Many refcodes share linker and metal (for example RUBTAK and RUBTAK01–09), so a random split puts near-copies
+  in train and test. The unseen-linker split removes this.
+- **Large pores are rare** (810 MOFs, 5.7%), and both the models and the intervals are weakest there.
+- **One dataset**, no external validation. Results from a GPU server can differ slightly from a CPU run.
+
+## 7. Reproducing the results
+
+Every result file is listed with its script, configuration, data hash, seeds and git commit in
+[results/MANIFEST.csv](results/MANIFEST.csv). Each result folder has its own README.
+
+### Set-up
+
+Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate         # .venv\Scripts\activate on Windows
+source .venv/bin/activate                     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt -r requirements-dev.txt
-pip install -e .                  # editable install, so `from src...` imports resolve anywhere
 ```
 
-### Docker
+Use the Python in the environment and run every command from the repository root; scripts need `PYTHONPATH=.` as shown. A GPU is used
+automatically if present (`src/common/runtime.py`). Embeddings are cached in `data/embeddings/` (git-ignored); if they are missing they
+are computed with the language models, which needs internet access.
+
+### The supervisor's checks (sections 3 and 5.2–5.3)
 
 ```bash
-docker build -t mofsemnet .
-docker run --rm -v "$(pwd)/data:/app/data" -v "$(pwd)/outputs:/app/outputs" mofsemnet
+PYTHONPATH=. python scripts/check_dataset_columns.py             # results/1_column_check/
+PYTHONPATH=. python scripts/evaluate_unseen_linkers.py           # about 70 minutes on a laptop CPU, 160 model fits
+python scripts/import_server_results.py outputs/server_checks_run.zip --overwrite    # puts the tables in results/2_unseen_linkers/ and 3_mofgalaxynet_baseline/
+python scripts/export_traceable_results.py                       # refreshes results/MANIFEST.csv
 ```
 
-Data and outputs are mounted as volumes rather than baked into the image (see `.dockerignore`),
-so the same image works across machines without rebuilding whenever the dataset changes.
+`--smoke` on the second command runs one seed with tiny models, to test that everything works.
 
-### Google Colab
+### On a data server
 
-Open `notebooks/colab_setup.ipynb` first — it mounts Drive, clones/pulls the repo, and installs
-dependencies while leaving Colab's preinstalled (usually CUDA-enabled) torch build alone. See
-[Device configuration](#device-configuration) for why nothing else in this repo needs a
-Colab-specific code path.
+1. `python scripts/build_server_notebook.py` (only after changing `src/experiments/`).
+2. Upload `notebooks/MOFSemNet_professor_checks.ipynb` and `data/raw/MOFCSD.csv` to the server (optionally also the two `.npz` files
+   from `data/embeddings/`) and **Run All**. Finished fits are skipped if it is run again.
+3. Download `server_checks_run.zip` and run the import and export commands above.
 
-## Device configuration
+The zip holds CSVs, per-MOF predictions, logs, an environment record and model weights; `manifest.json` in it names the destination and
+SHA-256 of every file. The importer only writes below `results/` and `outputs/` and refuses files whose checksum does not match.
 
-Every module that needs a `torch.device` calls `src.common.runtime.get_device(config)` instead
-of resolving CUDA/CPU inline. `RuntimeConfig.device` (in `src/common/config.py`) controls it:
+### Earlier experiments
 
-- `"auto"` (default) — CUDA if available, then Apple Silicon MPS, then CPU. This is what makes
-  the same code run unmodified on a personal GPU box, Colab, a university server, or a laptop.
-- `"cpu"` / `"cuda"` / `"mps"` — force a specific backend; requesting one that isn't available
-  raises rather than silently falling back, so a broken CUDA/MPS setup is never masked.
+The step scripts (`scripts/run_step1_baseline.py` … `run_step6d_embedding_shap.py`), the tuning scripts and the GPU notebooks that
+produced section 5.1 are listed with their output files in [results/earlier_experiments/README.md](results/earlier_experiments/README.md).
+Example: `PYTHONPATH=. python scripts/run_step5_comparison.py --model chemberta`.
 
-`src/baseline/` (the Step 1 port) resolves its own device inline, unchanged from the source
-repo — `get_device` is only used by the new Steps 2-6 modules.
+### Seeds and tests
 
-## Running the 6 steps
+Seeds 0–4 for every reported result; each run seeds Python, NumPy and PyTorch. `pytest` runs the test suite (about 240 tests;
+network-gated tests that download the language models are skipped unless `--run-network` is given).
 
-Each script is a thin CLI wrapper; all logic lives in `src/`.
-
-```bash
-python scripts/run_step1_baseline.py                          # Step 1: reproduce the baseline
-python scripts/run_step2_language_embeddings.py --model chemberta
-python scripts/run_step3_build_graphs.py --model chemberta     # needs Step 2's cache
-python scripts/run_step4_sparsification.py --model chemberta --graph-type semantic
-python scripts/run_step5_comparison.py --model chemberta       # the full RF/MLP/GCN/GraphSAGE sweep
-PYTHONPATH=. python scripts/run_step6_explainability.py --model chemberta [--test-set hubs]   # SHAP, column groups, ablation, conformal intervals
-PYTHONPATH=. python scripts/run_step6b_explainers.py            # Step 6b: SHAP for XGBoost + no-edge GCN, GNNExplainer, LIME
-PYTHONPATH=. python scripts/run_step6c_gnn_explainers.py        # Step 6c: SHAP + LIME for GNNs with a graph (3 seeds, baseline graph + semantic)
-PYTHONPATH=. python scripts/run_step6d_embedding_shap.py        # Step 6d: SHAP on the embedding dimensions vs RDKit descriptors
-PYTHONPATH=. python scripts/export_traceable_results.py         # copy result CSVs into results/ + MANIFEST.csv
-PYTHONPATH=. python scripts/run_step5b_ablations.py --model chemberta   # Step 5b: no-edge GNN, baseline graph, small k,
-                                                               # ChemBERTa as input, residual GNN (5 seeds)
-```
-
-After Step 3, regenerate the web console's fingerprint-vs-semantic network data (reads the cached
-graphs; run once per language model):
-
-```bash
-PYTHONPATH=. python scripts/export_graph_comparison.py --model chemberta
-PYTHONPATH=. python scripts/export_graph_comparison.py --model molt5
-```
-
-Swap `--model chemberta` for `--model molt5` to compare language representations directly (both
-are wired into `src/common/config.py`'s `LANGUAGE_MODEL_CHOICES`, since one goal of this thesis
-is comparing them, not just picking one upfront).
-
-## Results so far
-
-All numbers are test-set R² (mean of seeds 0-4) on the 14,296-MOF dataset unless stated otherwise (the Step 6
-explainer shares are on the 2,144-MOF random test set: the tree and no-edge SHAP numbers use the seed-0 split, the GNN-with-graph explainers
-use seeds 0-2 and 30 test MOFs). "Net" SHAP share means each input group's net contribution per MOF; the summed-column share
-adds each column's mean |SHAP| separately and inflates the 1,024-column fingerprint group. Per-run CSVs sit in
-`outputs/results/` (tracked copies and a manifest in `results/`); the dated entries in `reports/logs/` explain each run.
-
-| Finding | Evidence |
-|---|---|
-| The baseline Random Forest on fingerprints is the strongest simple model | R² 0.883 (random test set), 0.888 (hub test set), in line with the earlier research (see below) |
-| Tuning the Random Forest does improve it (validation-only search, data unchanged) | `max_features=0.3` (each split looks at 30% of the columns), chosen on the validation split, 300 trees: R² 0.8947 (random test set) vs 0.8825 default (+0.012, better in 5 of 5 seeds) and 0.8998 (hub test set, 664 MOFs) vs 0.8906 (+0.009, 5 of 5); also trained on training + validation: 0.8982 / 0.9029. ExtraTrees with default settings: 0.8935 / 0.9016. Script `scripts/tune_random_forest.py` |
-| Tuned GNNs: still no graph beats the same GNN with no edges (`scripts/tune_gnns.py`) | settings chosen on the validation split only, tested with the old defaults alongside, seeds 0-4, R² random / hub: no edges — GCN 0.8779 / 0.8692, GraphSAGE 0.8796 / 0.8741, residual GCN 0.8816 / 0.8725; baseline graph k=3 — GCN 0.6381 / 0.4100, GraphSAGE 0.8760 / 0.8609, residual GCN 0.8790 / 0.8680, APPNP 0.7392 / 0.6078, GAT 0.6100 / 0.5846, SGC 0.6185 / 0.4323, GIN 0.5629 / 0.0929; baseline graph + Black Hole 30% — GCN 0.7166 / 0.6920, GraphSAGE 0.8637 / 0.8485, residual GCN 0.8779 / 0.8658. Tuning adds +0.002 to +0.022 (no-edge GNN 0.874 -> 0.882). The earlier exception (residual GCN + Black Hole on the hub set) disappears once the no-edge model is tuned too. Gap to the best tree model (ExtraTrees 0.8998 / 0.9044) is 0.018 / 0.030 |
-| ExtraTrees (tuned) is the best single model so far; boosted trees, a Tanimoto-kernel regressor and Ridge are not better (`scripts/run_model_zoo.py`) | settings chosen on the validation split only, seeds 0-4, original data and target. R² random / hub (664 MOFs): ExtraTrees 0.8998 / 0.9044, tuned Random Forest 0.8950 / 0.8993, XGBoost 0.8972 / 0.8499, CatBoost 0.8954 / 0.8514, LightGBM 0.8924 / 0.8760, HistGradientBoosting 0.8843 / 0.8630, Tanimoto-kernel 0.7582 / 0.8317, Ridge 0.8071 / 0.7890. ExtraTrees beats the tuned forest by +0.005 in 5 of 5 seeds on both test sets. Averaging the 3 best on validation: 0.9042 / 0.9003 (a gain only on the random set). ExtraTrees MAE / RMSE 0.458 / 0.946 |
-| Gradient boosting is not a consistent improvement | XGBoost 0.893 vs Random Forest 0.883 on the random test set (+0.010, above seed spread), 0.877 vs 0.888 on the hub set; LightGBM never clearly better; best single scores 0.897 (LightGBM, random) and 0.905 (Random Forest with RDKit descriptors, hub) |
-| GNN training was under-trained, and is fixed | the old runs always used all 200 epochs (target scale); z-scoring the target and continuous inputs lifts the no-edge GNN from 0.84 to 0.874 (random test set) and removes the log-target collapse (0.863). Longer training or a smaller learning rate added nothing |
-| A GNN with **no edges** is as good as any GNN with a graph | with the fix: no edges 0.874; full baseline graph 0.64-0.66 (GCN / GraphSAGE), fingerprint graph 0.59-0.60; residual GCN with a graph equals its no-edge version (0.873 vs 0.875). One exception: residual GCN + Black Hole 30% on the hub test set, +0.009 (bias caveat); on the random set -0.008 |
-| Fewer neighbours are better | baseline graph, GCN: k=3 0.622, k=5 0.575, k=10 0.527 |
-| Without the pore columns (LCD, LFS) R² falls to about 0.6, and the graph still adds nothing | best tree 0.613 (random) / 0.651 (hub); best graph GNN 0.594 / 0.588; every graph vs no-edge comparison is zero or negative |
-| New descriptors help only a little | RDKit linker descriptors add +0.01 to +0.03 R² to tree models without LCD/LFS and nothing with them; metal descriptors, count fingerprints, MACCS and all RDKit descriptors add nothing reliable |
-| Linker-level de-duplicated, descriptor-space graphs and graph-smoothed features do not help | all graph variants stay below the no-edge GNN |
-| Ensembles give at most a small gain | Random Forest + XGBoost + no-edge GNN: 0.906 on the hub set (+0.011 over XGBoost), 0.621 vs 0.609 without LCD/LFS (random), but 0.894 vs 0.897 on the random set with LCD/LFS |
-| Neither ChemBERTa nor MolT5 adds a reliable benefit over fingerprints | Random Forest: fingerprint 0.883 / 0.888, + ChemBERTa 0.876 / 0.897, + MolT5 0.882 / 0.895 (random / hub test set); the sign flips between test sets |
-| Black Hole vs random pruning depends on the test set | random test set: +0.009 R² (no clear difference); hub test set: +0.060, better in 81% of comparisons (the hub set uses the same gravity ranking, so this may be biased in Black Hole's favour) |
-| The training fix lifts the graph GNNs | GraphSAGE, baseline graph, Black Hole 30%, hub test set: 0.751 (old training) -> 0.794 (training fix), 5 seeds; best graph GNN 0.883 |
-| MOFGalaxyNet (regression) vs MOFSemNet | same splits and seeds: the semantic layer gives no consistent gain (GCN worse in 59 of 60 random-set comparisons, mean ΔR² -0.05; GraphSAGE +0.05); tables in `results/mofgalaxynet_vs_mofsemnet/` |
-| The model is mostly a pore-geometry model (Step 6) | two pore-geometry columns carry 88% of the Random Forest's SHAP reliance as the group's net contribution per MOF (74% as a sum of per-column importances); XGBoost 81%, no-edge GCN 79%; the two columns alone give R² 0.72, linker fingerprint + metal alone 0.60 |
-| Individual fingerprint bits are weak (Step 6) | mapped to fragments: the largest bit carries 1.1% of the reliance; an aromatic carbon bearing O raises PLD about 0.3 Å, an imidazole-type ring lowers it about 0.5 Å (gallery on the Step 6 page) |
-| A plain GCN with a graph answers from its neighbours (Step 6) | SHAP puts 81-84% of the GCN's attribution on neighbours (baseline, ChemBERTa and MolT5 semantic graphs); Black Hole 30% pruning lowers it to 56% and lifts the GCN from 0.62 to 0.72; GraphSAGE (31-47%) and residual GCN (16-23%) lean on neighbours less and score 0.86-0.88. Expected-gradients SHAP agrees with exact group Shapley (correlation 0.92-0.99) |
-| The embedding dimensions have no clean meaning (Step 6) | SHAP: the embedding group is 34% as a sum of columns, 13-14% as a net contribution; the top 15 of 768 dimensions carry about 15%; single dimensions track ring counts / polarity (|Spearman| up to 0.72) but 12 RDKit descriptors explain none of the embedding's net contribution (CV R² about 0), which follows the true PLD (Spearman 0.25 / 0.32) |
-| LIME is unreliable here (Step 6) | local R² about 0.2-0.3; top-5 features overlap SHAP's by only 11-19%; it names the pore column as top feature in 27-56% of explanations vs SHAP's 82-94%. Rely on SHAP |
-| Embeddings carry real chemistry but no usable gain (Step 6) | semantic graph from real ChemBERTa 0.55 vs 0.35-0.39 from shuffled / random vectors; real embeddings in Random Forest 0.874 (ChemBERTa) / 0.884 (MolT5) vs 0.883 without |
-| Calibrated confidence works (Step 6) | adaptive conformal 90% intervals cover 90.8% of random-test MOFs and 89.9% of the hub test set; width tracks the error (rank correlation 0.72) |
-| MolT5 behaves like ChemBERTa in Step 6 | SHAP shares, ablation (real 0.554 vs random 0.376 / shuffled 0.346, GCN) and Random Forest input (0.884 vs 0.883) match |
-
-Note on the older GNN numbers: the Step 5 and first server runs (no-edge GNN 0.84, graphs 0.46-0.65) used the old GNN
-training. The conclusions did not change after the fix (see above), but the gap between the best graph GNN and the best
-tree model shrank from about 0.05 to 0.023.
-
-Two test sets are used and their numbers are not interchangeable: Step 5 uses 2,144 random MOFs
-(`split_random_state=42`); the hub test set (`cs2_hubs` runs) uses 664 (repo code) to 680 (server notebook) high-gravity MOFs
-(hub nodes per Louvain community), which are harder for graph models. The **baseline graph** (`cs2` in code) is the graph of
-the earlier research: 0.9 x Tanimoto fingerprint similarity + 0.1 x same metal.
-
-**Baseline Random Forest and the earlier research.** The earlier research reported R² 0.893 (1 seed) on the hub test set; the baseline here gives 0.888. Checked on 2026-11-22 with `scripts/check_case_study_rf_gap.py`
-(Random Forest, 100 trees, seeds 0-4, fingerprint features; output `outputs/results/case_study_rf_gap_per_seed.csv`):
-
-| Setup | Hub test MOFs | Forest trained on | R² | MAE | RMSE |
-|---|---|---|---|---|---|
-| Earlier research (1 seed) | 664 | not recorded | 0.893 | 0.525 | 1.001 |
-| Server notebook (this thesis) | 680 | training split only | 0.8876 | 0.549 | 1.072 |
-| Repo code, same hub selection as the earlier research | 664 | training split only | 0.8906 | 0.540 | 1.012 |
-| Repo code, same hub selection | 664 | training + validation MOFs | 0.8945 | 0.5245 | 0.994 |
-
-Three small effects add up: the hub set (the repo code selects 664 MOFs, the server notebook 680; the cause is not yet resolved,
-about +0.003), the validation MOFs (all thesis experiments hold 15% of the non-test MOFs out for the GNNs' early stopping, which a
-Random Forest does not need; adding them back is about +0.004), and seed noise (std 0.002-0.004; the earlier research used one seed). With
-the first two the forest reproduces the earlier value (MAE 0.5245 vs 0.525), so the earlier research most likely trained on all non-test MOFs.
-The thesis keeps the same training set for every model for a fair comparison; no conclusion changes, and the gap between the forest
-and the GNNs would be slightly larger, not smaller.
-
-**Decision tree:** the web console serves a clickable picture of every choice tried (graph type, k, pruning method and
-retention, model, ChemBERTa / MolT5 as input or not, boosted trees and richer features, ensembles, the pore-column ablation, the GNN training fix and log target, all Step 6 checks including the GNN explainers), the R² each gave, and what has not been tried yet, at
-`/decision_tree.html` (`#step6` opens the Step 6 branch). The page is `frontend/public/decision_tree.html`; its numbers are
-`frontend/public/decision_tree_data.json`. After new results, run `python scripts/build_decision_tree.py [aggregated_results.csv]` (it also reads the `server_extra_*` runs and the `step6*` CSVs in `outputs/results/`)
-and `npm run build` in `frontend/`. It must be opened through the console, not by double-clicking the file.
-
-### Predicting a new MOF
-
-`src/demo/predictor.py` (`MOFPredictor`) and `scripts/predict_mof.py` predict the PLD of any linker SMILES + metal (53 known metals),
-optionally with LCD/LFS, using the saved models (`MOFSemNet_server_save_models.ipynb`, trained on the training split, scored once on the
-random 15% test set). Unseen linkers are embedded live with ChemBERTa / MolT5; for graph GNNs the new MOF is added as one extra node joined
-to its k most similar MOFs (only MOFs kept by Black Hole pruning). Each prediction comes with a 90% conformal interval and the nearest known MOFs.
-
-```bash
-PYTHONPATH=. python scripts/predict_mof.py --smiles "OC(=O)c1ccc(cc1)C(O)=O" --metal Zn --graph semantic_chemberta --k 3
-```
-
-For terephthalic acid + Zn (linker + metal only, a linker found in 466 MOFs) this lists 11 models ranked by test R²: the best is GraphSAGE
-on the ChemBERTa semantic graph, 6.40 Å (90% interval 3.72-9.08 Å), and the Random Forest gives 6.68 Å. It also lists the most similar known
-MOFs. Add `--lcd` and `--lfs` to use the pore-geometry models (R² about 0.9 instead of about 0.6).
-
-Tree models and no-edge GNNs give exactly the same prediction for a known MOF as in the saved results. A GNN with a graph can differ,
-because a new node gets exactly k neighbours (ties between MOFs with the same linker are broken arbitrarily). This was measured by
-predicting 400 test MOFs again as if they were new (k = 3; fingerprint, ChemBERTa and MolT5 semantic graphs; no pruning and Black Hole 30%;
-`results/predictions/new_mof_accuracy.csv`):
-
-| GNN | Change in test R² as a new MOF, with pore geometry | Linker + metal only |
-|---|---|---|
-| Residual GCN | -0.001 (range -0.005 to +0.001) | -0.001 (-0.013 to +0.019) |
-| GraphSAGE | -0.012 (-0.026 to 0.000) | -0.015 (-0.043 to +0.066) |
-| GCN | +0.067 (-0.012 to +0.130) | +0.028 (-0.028 to +0.074) |
-
-The residual GCN is unaffected, GraphSAGE loses about 0.01-0.015 R², and the plain GCN (the weakest graph model) changes erratically.
-The 400-MOF sample scores lower than the full test set, so only the difference is meaningful. Not yet measured: other k values and
-linkers that appear in no training MOF.
-
-### Unseen linkers and interval calibration
-
-Added 2026-12-09. `scripts/evaluate_unseen_linkers.py` keeps all MOFs with the same linker (RDKit canonical SMILES, no
-stereochemistry; 3,101 linkers) in one partition: train 60%, validation 10%, calibration 15%, test 15%. A random split of the same
-sizes is the reference. Settings are those chosen earlier; 5 seeds. Ranges below are the mean R² across the six models
-(Extra Trees, Random Forest, two graph GNNs and their no-edge versions).
-
-| Inputs | Random split R² | Unseen-linker R² |
-|---|---|---|
-| Linker + metal + 2 pore columns | 0.86 | 0.80-0.82 |
-| Linker + metal only | 0.48-0.53 | 0.24-0.34 |
-
-- Without the pore columns, accuracy drops sharply for linkers not seen in training.
-- Graph edges give no improvement over the no-edge versions on unseen linkers.
-- With a separate calibration set, the 90% intervals cover about 89-91% of unseen-linker test MOFs, but only 20-43% of those with
-  PLD of 8 Å or more.
-- The saved demo models' intervals were calibrated on the validation set, which was also used for early stopping and model choice.
-- These random-split scores are lower than those above because training uses 60% of the data here.
-
-**Pore columns** (`scripts/check_dataset_columns.py`): the target is not among the inputs. `Largest Free Sphere` is very close to
-`Largest Cavity Diameter` (r = 0.995), and PLD is smaller than both. What that column physically is remains to be reviewed.
-
-Full tables, scatter plots and split assignments: [results/generalisation_checks/](results/generalisation_checks/README.md).
-
-### Experiment runs
-
-| Run | Script / notebook | Output |
-|---|---|---|
-| Step 5 sweep (RF/MLP vs GCN/GraphSAGE x graph x pruning) | `scripts/run_step5_comparison.py` | `outputs/results/step5_comparison_chemberta.csv` |
-| Step 5b diagnostics | `scripts/run_step5b_ablations.py` | `outputs/results/step5b_ablations_chemberta*.csv` |
-| Server run, random test set (990 runs) | server notebook, profile `standard` | `outputs/results/server_standard_2026-11-19/` |
-| Server run, hub test set (990 runs) | same notebook, `CFG["test_sets"] = ["cs2_hubs"]` | `outputs/results/server_cs2hubs_2026-11-19/` |
-| Server run, MolT5 on both test sets (1,020 runs) | same notebook, `CFG["language_models"] = ["molt5"]` | `outputs/results/server_molt5_2026-11-20/` |
-| Step 6: SHAP, column groups, embedding ablation, conformal intervals, fragment mapping of fingerprint bits (ChemBERTa, MolT5; `--test-set hubs` for the hub test set) | `scripts/run_step6_explainability.py` | `outputs/results/step6_*.csv` (`*_chemberta*`, `*_molt5*`, `*_hubs*`), `outputs/figures/step6_*.png`, `frontend/public/step6/` |
-| Step 6b: SHAP for XGBoost and the no-edge GCN, GNNExplainer, LIME (Random Forest, XGBoost) | `scripts/run_step6b_explainers.py` | `outputs/results/step6b_*.csv` |
-| Step 6c: SHAP + LIME for GNNs with a graph (GCN, GraphSAGE, residual GCN; baseline, Black Hole pruned baseline graph, ChemBERTa and MolT5 semantic graphs; seeds 0-2), exact group-Shapley check | `scripts/run_step6c_gnn_explainers.py` | `outputs/results/step6c_*.csv` |
-| Extra experiments, first run (XGBoost/LightGBM, log target, no LCD/LFS, descriptors, new graphs, stacking; 1,700 runs) | `MOFSemNet_server_extra_v2.ipynb` (earlier version), profile `extra` | `outputs/results/server_extra_2026-11-20/` |
-| GNN training fix + richer tree features + ensembles (820 runs) | `MOFSemNet_server_extra_v2.ipynb`, profile `extra_final` | `outputs/results/server_extra_final_2026-11-20/` |
-| Step 6d: SHAP on the 768 embedding dimensions and their link to RDKit descriptors (ChemBERTa, MolT5) | `scripts/run_step6d_embedding_shap.py` | `outputs/results/step6d_*.csv` |
-| Tuned GNNs (GCN, GraphSAGE, residual GCN, GAT, GIN, APPNP, SGC; no edges, baseline graph, baseline graph + Black Hole 30%) | `scripts/tune_gnns.py` | `outputs/results/gnn_tuning_*.csv` |
-| Tuned tree models, Tanimoto kernel, Ridge, ensembles | `scripts/run_model_zoo.py` | `outputs/results/model_zoo_*.csv` |
-| Random Forest tuning | `scripts/tune_random_forest.py` | `outputs/results/rf_tuning_*.csv` |
-| MOFGalaxyNet-regression vs MOFSemNet comparison | `scripts/build_mofgalaxynet_comparison.py` | `results/mofgalaxynet_vs_mofsemnet/` |
-| Saved demo models (286: trees, no-edge GNNs, GNNs on 5 graphs x k x pruning, both input modes) | `MOFSemNet_server_save_models.ipynb` | `outputs/models/mofsemnet_models/` (git-ignored) |
-| Per-MOF predictions of all saved models | `scripts/export_model_predictions.py` | `outputs/results/predictions_all_models.csv.gz`, `results/predictions/` |
-| Accuracy when a test MOF is predicted as a new MOF | `scripts/evaluate_new_mof_predictions.py` | `results/predictions/new_mof_accuracy.csv` |
-| Pore-column check | `scripts/check_dataset_columns.py` | `results/generalisation_checks/` |
-| Unseen-linker split, separately calibrated intervals (5 seeds) | `scripts/evaluate_unseen_linkers.py` | `results/generalisation_checks/` |
-
-`results/` is the tracked copy of all result CSVs with `MANIFEST.csv`; regenerate it with `scripts/export_traceable_results.py` (see `results/README.md`).
-
-Every result row carries its seed, test set, data fingerprint (`MOFCSD.csv` SHA-256 starts
-`e23a42e742099b4c`) and either the script name or the run configuration (`run_metadata.json`).
-
-### Server notebook (GPU runs)
-
-`MOFSemNet_server_experiments.ipynb` is a single self-contained notebook (no imports from `src/`) for a
-GPU server. Upload it next to `MOFCSD.csv` (and optionally `chemberta_embeddings.npz`); it writes
-`mofsemnet_results/` with `per_run_results.csv` (one row per run, resumable), `aggregated_results.csv`,
-`graph_vs_no_graph.csv`, an Excel workbook, `run_metadata.json` and a zip. Choose the scale with
-`PROFILE` ("smoke" / "quick" / "standard" / "full") and adjust `CFG` in the Configuration cell, for example
-`CFG["test_sets"] = ["cs2_hubs"]` for the hub test set. Finished runs are skipped when it is run again.
-The `standard` profile took 6 h on the first run and about 1 h 25 min after k-center selections were cached
-(training itself is about 17 min). Re-running with the same seeds reproduces results to within 0.008 R² per run.
-
-`MOFSemNet_server_extra_v2.ipynb` extends the same notebook with the extra experiments (profiles `extra_smoke`, `extra`,
-`extra_gnnfix`, `extra_rich`, `extra_final`; all new switches are off in the older profiles, so old run ids and numbers are
-unchanged). The GNN training fix is opt-in as `gnn_train_setup="v2"` (standardised target and continuous inputs). `extra_final` runs
-the GNN re-run, the richer tree features and the ensembles in one go (about 820 runs, 2-2.5 h on a GPU).
-
-To regenerate the results: use the notebook with the profile and `CFG` overrides recorded in each
-`run_metadata.json`, or run the scripts above from the repo root with `PYTHONPATH=.`.
-
-## Testing
-
-```bash
-pytest                    # fast: skips network-gated (pretrained model download) tests
-pytest --run-network       # also exercises real ChemBERTa/MolT5 forward passes
-pytest -m slow             # only the end-to-end Step 5 orchestration test
-```
-
-`tests/` mirrors `src/` directory-for-directory. `tests/baseline/` was ported alongside its
-source and includes a reconstructed `conftest.py` (the original fixture file wasn't part of what
-was copied in) providing `small_df`, `large_df`, and `tiny_graph` fixtures used across that
-suite.
-
-## Config
-
-`src/common/config.py`'s `RuntimeConfig` is the single place every run-time-tunable value lives:
-dataset path, random seeds (>=5, enforced), retention levels (0.3/0.5), which language model,
-device, gravity weights, cache/output directories. Scripts construct a `RuntimeConfig` and pass
-it through rather than hardcoding values inline.
-
-`src/baseline/config.py` (Step 1, ported as-is) keeps its own separate dataset/task switches —
-intentionally untouched, since it predates and is independent of the new work's config.
-
-## Web console
-
-Start it with `bash scripts/run_demo.sh` and open `http://localhost:8010` (see "Running it locally"). The home page is
-`frontend/public/mofworld.html`, a single self-contained page (design: `docs/ui_mockup/index.html`) with day / night mode and a
-moving network background on every view (metal nodes, linker hexagons and plain nodes; still when the system asks for reduced motion):
-
-| Part | What it shows |
-|---|---|
-| **Landing page** | Thesis topic, student and supervisor, a 3D MOF crystal (drag to rotate), key numbers, "Enter the MOF world" |
-| **Live Demo** | Pick a metal (all 53) and a linker (any SMILES; a live RDKit drawing shows its formula and whether it is in the data), choose linker + metal only or + pore geometry (LCD, LFS), the graph the GNNs use (fingerprint, ChemBERTa, MolT5, hybrid ChemBERTa / MolT5), k (3, 5, 10) and Black Hole pruning (none, keep 30% / 50%). Returns the predicted PLD with its 90% conformal interval and a leaderboard of 11 saved models ranked by test R² (5 tree models tagged "no graph", 3 GNNs tagged "no edges", 3 GNNs tagged with the chosen graph, e.g. "ChemBERTa graph"), how much the models agree, known MOFs with the same linker and metal, and the most similar known MOFs |
-| **Research Explorer** | The data, the pipeline with the architecture diagram, the graphs (a real 140-MOF piece of the fingerprint graph for k = 3 / 5 / 10 with Black Hole 30% on and off: hover a MOF for its metal, linker, PLD / LCD / LFS, how many MOFs share the linker, its edges in the full graph, whether Black Hole keeps it, and its neighbours with their PLD and similarity; data from `scripts/export_graph_sample.py` -> `frontend/public/graph_sample.json`; fingerprint vs semantic, ChemBERTa / MolT5, where hovering a linker highlights it and its neighbours in both panels and shows its formula, MOFs and metals, PLD mean and range, and how many neighbours the two graphs share; linker facts in `frontend/public/linker_info.json`, also written by `export_graph_sample.py`), results, the decision tree, the embedder (the 10 nearest known linkers by ChemBERTa, MolT5 or fingerprint for 6 example linkers; hovering a row shows the linker's structure, formula, MOFs and metals, PLD mean and range against the chosen linker, and its rank in the other two representations), the plan and research questions, trust (SHAP, LIME, GNNExplainer, conformal intervals), the literature (clickable paper groups) and progress (work packages and milestones, read live from `content/progress.yaml`) |
-
-The Live Demo uses two endpoints: `POST /api/demo/predict` (`backend/app/api/routes_predict.py` -> `src/demo/predictor.py`; a new MOF
-is added to the graph as one extra node joined to its k most similar MOFs) and `GET /api/demo/linker?smiles=` (structure drawing and
-facts: formula, molar mass, MOFs, metals and PLD range of a known linker; also used by the embedder tab's hover). It needs the saved models in `outputs/models/mofsemnet_models/` (unzip `mofsemnet_models.zip` there; `run_demo.sh` does it);
-they load in the background when the backend starts (about 10 s). Accuracy of graph GNNs for a new MOF: see "Predicting a new MOF".
-Most Research Explorer content is embedded in the page; after new results, update `mofworld.html` (the decision-tree data is the
-`dtdata` block, copied from `frontend/public/decision_tree_data.json`) and run `npm run build` in `frontend/`.
-The old console pages (`/plan`, `/architecture`, `/implemented`, `/studied`, `/references`, `/progress`) were removed on 2026-11-26;
-any other address now forwards to `mofworld.html`. The backend still serves `content/*.yaml` through `/api/*` (the Progress tab
-reads `/api/progress`).
+## 8. Repository layout
 
 ```
-content/
-  progress.yaml            Work packages and milestones, read live by the Research Explorer's Progress tab.
-  architecture.yaml, papers.yaml, plan.yaml, results/step*.yaml
-                          Source text for the architecture diagram, literature, plan and results. The Research
-                          Explorer embeds a copy of this content, so after editing, update mofworld.html too.
-  graph_comparison_<model>.json  Generated by scripts/export_graph_comparison.py (chemberta, molt5): real linker
-                          neighbourhoods from the fingerprint and semantic graphs (embedded in mofworld.html).
-backend/app/
-  core/config.py           Env-based settings (content dir, CORS, demo model) — see backend/.env.example.
-  models/schemas.py        Pydantic models mirroring content/*.yaml.
-  services/content_loader.py  Loads + validates content/*.yaml at startup.
-  services/embedding_service.py  Live ChemBERTa embedding + nearest MOFs (/api/demo/embed).
-  api/routes_*.py          One file per resource (architecture, papers, plan, progress, results, predict/demo,
-                          graphs, content-reload). routes_predict.py has the Live Demo's /api/demo/predict and
-                          /api/demo/linker.
-frontend/public/
-  mofworld.html             The whole web app: landing page, Live Demo, Research Explorer.
-  graph_sample.json, linker_info.json   Hover data for "The graphs" (scripts/export_graph_sample.py).
-  decision_tree.html        Standalone decision-tree page (data in decision_tree_data.json, also embedded in mofworld.html).
-  step6/                    Step 6 figures.
-frontend/src/
-  App.tsx, main.tsx         Forward every address to mofworld.html.
+README.md                  this file
+results/                   all tracked results (start at results/README.md)
+  1_column_check/            pore-column comparison
+  2_unseen_linkers/          unseen-linker evaluation, 90% intervals, split assignments, predictions of every fit (one file)
+  3_mofgalaxynet_baseline/   MOFSemNet vs MOFGalaxyNet-regression
+  4_demo_models/             predictions of the saved demo models
+  earlier_experiments/       server runs, step 5 and step 6 outputs
+  FINDINGS.md                earlier findings in full
+  MANIFEST.csv               script, configuration, data hash, seeds, commit of every result file
+src/
+  experiments/               the supervisor's checks: data, splits, graphs, models, intervals, run
+  baseline/                  baseline ported from the earlier research (data, fingerprint graph, Black Hole, GCN/GraphSAGE/GAT, RF/k-NN)
+  language/                  ChemBERTa / MolT5 embedders with a disk cache
+  graphs/                    fingerprint, semantic and hybrid graph builders
+  sparsification_baselines/  random and k-center sampling (comparison points for Black Hole)
+  models/                    MLP and residual GCN
+  evaluation/                the model x graph x sparsification x retention sweep
+  explainability/            SHAP, GNNExplainer, LIME, embedding ablation, conformal intervals
+  common/                    configuration, device selection, logging
+  demo/                      predictor behind the web app
+scripts/                   command-line entry points (checks, steps 1-6, tuning, exports, demo)
+notebooks/                 MOFSemNet_professor_checks.ipynb (data server), MOFSemNet_server_save_models.ipynb (demo models), colab_setup.ipynb
+data/raw/MOFCSD.csv        the dataset; data/embeddings/ holds cached embeddings (git-ignored)
+tests/                     mirrors src/
+backend/, frontend/, content/   the web app (FastAPI + one HTML page)
+deploy/, Dockerfile*, docker-compose.yml   deployment
+outputs/                   generated files, logs and model weights (git-ignored)
+reports/logs/              dated work log
+papers/                    literature notes
+docs/                      deployment guides and the UI design
 ```
 
-### Running it locally
+## 9. Web app
 
-Quickest (one process, one URL; unpacks `mofsemnet_models.zip` into `outputs/models/` and builds the frontend if needed):
+An interactive demo and a Research Explorer for the same results.
 
 ```bash
 bash scripts/run_demo.sh          # then open http://localhost:8010
 ```
 
-The models load in the background at start-up (about 10 s). Tests for the Live Demo: `PYTHONPATH=. pytest tests/demo`
-(skipped when the models are not unpacked).
+- **Live Demo**: choose a metal (53) and a linker (any SMILES), with or without the pore columns, a graph type, k and Black Hole
+  pruning. It returns the predicted PLD with a 90% interval, a leaderboard of 11 saved models, the known MOFs with the same linker and
+  metal, and the most similar known MOFs. Similarity in that list is computed from the **linker only**; the metal is not included.
+- **Research Explorer**: the data, pipeline, graphs, results, decision tree, embedder, trust checks (SHAP, LIME, GNNExplainer,
+  intervals), literature and progress.
 
-For development with hot reload:
+The demo needs the saved models in `outputs/models/mofsemnet_models/` (git-ignored, trained by
+`notebooks/MOFSemNet_server_save_models.ipynb`). On a new machine, unzip the `mofsemnet_models.zip` produced by that notebook into
+`outputs/models/`. They load in the background in about 10 seconds.
 
-All commands below assume you're at the **repo root** (`MOFSemNet/`), not already inside
-`backend/` or `frontend/` — `cd` there first if a shell from an earlier session left you deeper
-in the tree.
-
-```bash
-# Terminal 1 — backend, from the repo root
-pip install -r requirements.txt -r backend/requirements.txt
-uvicorn app.main:app --reload --app-dir backend --port 8010
-
-# Terminal 2 — frontend (hot-reload dev server, proxies /api to :8010), from the repo root
-cd frontend
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173`.
-
-**Serving the built frontend instead:** when `frontend/dist` exists, the backend serves it itself
-(`http://localhost:8010`). That build does not update on its own, so after any frontend change run
-`npm run build` in `frontend/` and reload. The page is sent with `Cache-Control: no-cache`, so
-browsers pick up a rebuild on the next load; only the content-hashed files under `assets/` are
-cached long-term.
-
-### Deploying on Google Cloud (shareable link with a password)
-
-`docs/DEPLOY_GCP.md` is a step-by-step guide: one `e2-standard-2` VM (8 GB RAM), the Docker image from `Dockerfile.webapp`,
-and `deploy/gcp/` (Caddy for HTTPS and a shared password, plus a compose file). It costs about $50 a month if the VM runs
-24 hours a day, much less if it is stopped when unused. Tested locally on 2026-12-06: the image builds (3.6 GB, CPU-only PyTorch,
-Python 3.13), the container serves the page and real predictions (about 1.7 GB RAM in use, a new linker embedded live), and the
-Caddy layer returns 401 without the password and 200 with it.
-
-**Live since 2026-12-06** on a Google Cloud `e2-standard-2` VM in Frankfurt (`europe-west3-a`), behind HTTPS (Let's Encrypt certificate
-via an `sslip.io` name) and one shared login for the supervisor. Checked from outside: without the password the site answers 401, the
-certificate is valid, and the container is healthy. The address and password are deliberately not written in this public repository;
-they are sent to the supervisor directly. Stop the VM when it is not needed (`gcloud compute instances stop mofsemnet --zone=europe-west3-a`).
-
-### Deploying
+Command-line prediction:
 
 ```bash
-docker compose up -d --build
+PYTHONPATH=. python scripts/predict_mof.py --smiles "OC(=O)c1ccc(cc1)C(O)=O" --metal Zn --graph semantic_chemberta --k 3
 ```
 
-The `-d` runs it **detached** — it keeps running in the background and gives you your terminal
-back immediately. Without `-d`, `docker compose up` stays attached and streams logs until you
-press Ctrl+C, which also stops the container (that's expected behavior, not a crash, if you see
-it shut down right after you hit Ctrl+C).
+Add `--lcd` and `--lfs` to use the models with the pore columns. A new MOF is added to the graph as one extra node joined to its
+k most similar MOFs (accuracy of this step: [results/FINDINGS.md](results/FINDINGS.md)).
 
-```bash
-docker compose logs -f     # tail logs for a detached run
-docker compose down        # stop and remove the container
-```
+**Deployment.** `docker compose up -d --build` runs the app on port 8000 ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+[docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md) describes the Google Cloud set-up with HTTPS and a shared login (about $50 a month if left
+running all day). The address of the running instance and its password are not published in this repository.
 
-Single container, one process, port 8000 — `Dockerfile.webapp` builds the React app and serves
-it from the same FastAPI process that serves the API (`backend/app/main.py` mounts
-`frontend/dist` as static files when present), matching the earlier research web console's
-"one process, one URL" design. `data/`, `outputs/`, and `content/` are mounted as volumes, not
-baked into the image, so updating a result or adding an architecture node doesn't require a
-rebuild — restart the container (or hit `POST /api/content/reload` for `content/*.yaml` changes
-specifically).
+## 10. Development
 
-This is separate from the root `Dockerfile`, which packages the ML pipeline/test environment —
-the two don't conflict and serve different purposes.
-
-See `docs/DEPLOYMENT.md` for university-server deployment notes (reverse proxy, env vars, moving
-the embedding model's GPU/CPU choice).
+- **Tests:** `pytest` (fast), `pytest --run-network` (also downloads ChemBERTa and MolT5), `pytest -m slow`.
+- **Frontend:** `cd frontend && npm install && npm run dev` (hot reload on port 5173, API on 8010); `npm run build` after changes. The page
+  is `frontend/public/mofworld.html`.
+- **Backend:** `uvicorn app.main:app --reload --app-dir backend --port 8010`.
+- **Configuration:** `src/common/config.py` (`RuntimeConfig`) holds the run-time settings of steps 2–6; `src/experiments/config.py` those
+  of the supervisor's checks.
+- **Pipeline overview** (earlier steps): `docs/architecture.mmd`, regenerated with `python scripts/generate_architecture_diagram.py`.
+- **Tech stack:** PyTorch, PyTorch Geometric, Hugging Face `transformers`, scikit-learn, RDKit, NetworkX, SHAP, FastAPI, pytest.

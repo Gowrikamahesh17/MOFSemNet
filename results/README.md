@@ -1,4 +1,14 @@
-# Results (CSV) — traceable and reproducible
+# Results (CSV): traceable and reproducible
+
+| Question | Folder | Regenerate with |
+|---|---|---|
+| Are the pore columns distinct from the target? | [1_column_check/](1_column_check/) | `scripts/check_dataset_columns.py` |
+| How well do models generalise to unseen linkers, and do the 90% intervals hold? | [2_unseen_linkers/](2_unseen_linkers/README.md) | `scripts/evaluate_unseen_linkers.py` or the server notebook |
+| What does the semantic layer add over MOFGalaxyNet-regression? | [3_mofgalaxynet_baseline/](3_mofgalaxynet_baseline/) | `scripts/build_mofgalaxynet_comparison.py`; `split_comparison_*` come from the unseen-linker run |
+| What do the saved demo models predict? | [4_demo_models/](4_demo_models/) | `scripts/export_model_predictions.py`, `scripts/evaluate_new_mof_predictions.py` |
+| Earlier sweeps, tuning and explainability | [earlier_experiments/](earlier_experiments/README.md) | listed in that folder's README |
+| The earlier findings, in words and numbers | [FINDINGS.md](FINDINGS.md) | — |
+
 
 Everything here is a copy of generated files from `outputs/` (which is git-ignored), plus the comparison tables.
 `MANIFEST.csv` lists **every file** with: the script/notebook that produced it, the configuration, the data version,
@@ -15,16 +25,16 @@ the random seeds and the git commit. Re-create this folder with the commands at 
 ## Folders
 | folder | what | produced by |
 |---|---|---|
-| `server_runs/server_standard_2026-11-19/` | first full server run, ChemBERTa, `random15` | notebook `MOFSemNet_server_experiments.ipynb` (profile `standard`) |
-| `server_runs/server_cs2hubs_2026-11-19/` | same plus the `cs2_hubs` test set | same notebook, `CFG["test_sets"]` extended |
-| `server_runs/server_molt5_2026-11-20/` | MolT5 + both test sets; **superset** (contains the earlier runs' `run_id`s) | `MOFSemNet_server_molt5.ipynb` |
-| `server_runs/server_extra_2026-11-20/` | extra experiments (XGBoost/LightGBM, log target, no LCD/LFS, descriptors, new graphs, stacking), both test sets, 1,700 runs, GPU | `MOFSemNet_server_molt5_extra.ipynb` (profile `extra`) |
-| `server_runs/server_extra_final_2026-11-20/` | GNN training fix (standardised target + inputs), log target, richer features for tree models, ensembles; 820 runs, GPU | `MOFSemNet_server_extra_v2.ipynb` (profile `extra_final`) |
-| `step5/` | local Step 5 comparison and ablations (ChemBERTa) | `scripts/run_step5_comparison.py`, `scripts/run_step5b_ablations.py` |
-| `step6/` | SHAP, column groups, embedding ablation, conformal intervals, fragment mapping of the top fingerprint bits (`step6_*`); SHAP for XGBoost and the GCN, GNNExplainer, LIME and their agreement (`step6b_*`) | `scripts/run_step6_explainability.py`, `scripts/run_step6b_explainers.py`, `scripts/run_step6c_gnn_explainers.py` (SHAP and LIME for GNNs with a graph, incl. Black Hole and MolT5 graphs: `step6c_*`), `scripts/run_step6d_embedding_shap.py` (embedding dimensions: `step6d_*`) |
-| `mofgalaxynet_vs_mofsemnet/` | the comparison asked for by the supervisor (below) | `scripts/build_mofgalaxynet_comparison.py` |
+| `earlier_experiments/server_runs/server_standard_2026-11-19/` | first full server run, ChemBERTa, `random15` | notebook `MOFSemNet_server_experiments.ipynb` (profile `standard`) |
+| `earlier_experiments/server_runs/server_cs2hubs_2026-11-19/` | same plus the `cs2_hubs` test set | same notebook, `CFG["test_sets"]` extended |
+| `earlier_experiments/server_runs/server_molt5_2026-11-20/` | MolT5 + both test sets; **superset** (contains the earlier runs' `run_id`s) | `MOFSemNet_server_molt5.ipynb` |
+| `earlier_experiments/server_runs/server_extra_2026-11-20/` | extra experiments (XGBoost/LightGBM, log target, no LCD/LFS, descriptors, new graphs, stacking), both test sets, 1,700 runs, GPU | `MOFSemNet_server_molt5_extra.ipynb` (profile `extra`) |
+| `earlier_experiments/server_runs/server_extra_final_2026-11-20/` | GNN training fix (standardised target + inputs), log target, richer features for tree models, ensembles; 820 runs, GPU | `MOFSemNet_server_extra_v2.ipynb` (profile `extra_final`) |
+| `earlier_experiments/step5/` | local Step 5 comparison and ablations (ChemBERTa) | `scripts/run_step5_comparison.py`, `scripts/run_step5b_ablations.py` |
+| `earlier_experiments/step6/` | SHAP, column groups, embedding ablation, conformal intervals, fragment mapping of the top fingerprint bits (`step6_*`); SHAP for XGBoost and the GCN, GNNExplainer, LIME and their agreement (`step6b_*`) | `scripts/run_step6_explainability.py`, `scripts/run_step6b_explainers.py`, `scripts/run_step6c_gnn_explainers.py` (SHAP and LIME for GNNs with a graph, incl. Black Hole and MolT5 graphs: `step6c_*`), `scripts/run_step6d_embedding_shap.py` (embedding dimensions: `step6d_*`) |
+| `3_mofgalaxynet_baseline/` | the comparison asked for by the supervisor (below) | `scripts/build_mofgalaxynet_comparison.py` |
 
-Each `server_runs/*` folder holds `per_run_results.csv` (one row per configuration × seed), `aggregated_results.csv`
+Each `earlier_experiments/server_runs/*` folder holds `per_run_results.csv` (one row per configuration × seed), `aggregated_results.csv`
 (mean/std over seeds), `graph_vs_no_graph.csv`, `run_metadata.json` (full config, package versions, GPU, data hash), the notebook used, and the notebook's own README.
 Identical configurations appear in more than one server folder with the same `run_id` — that is the repeat-run reproducibility check
 (784 of 990 repeated runs identical, largest per-run R² difference 0.008).
@@ -36,7 +46,7 @@ Identical configurations appear in more than one server folder with the same `ru
 - Reading it: the semantic layer does **not** give a consistent gain. On `random15` GCN is worse with semantic graphs in 59 of 60 comparisons (mean ΔR² −0.05) while GraphSAGE is better on average (+0.05); on `cs2_hubs` GCN and GraphSAGE gain about +0.03 on average with mixed per-configuration verdicts. The no-edge GNN (~0.84) is as good as the best graph variant of either system, and the best non-graph model (Random Forest, 0.883 / 0.888) is higher than all of them. The residual GCN is a diagnostic, not part of the original two-GNN design, and shows no difference.
 - Open point for the supervisor: whether the repo's CS2 graph is exactly the MOFGalaxyNet graph.
 
-## Extra experiments (summary; tables in `server_runs/server_extra_2026-11-20/extra_*.csv`)
+## Extra experiments (summary; tables in `earlier_experiments/server_runs/server_extra_2026-11-20/extra_*.csv`)
 Seeds 0-4, both test sets; "within seed noise" = |mean paired difference| <= the larger per-seed std.
 1. **XGBoost vs Random Forest** (plain features): random15 0.893 vs 0.883 (+0.010, above seed spread 0.003); cs2_hubs 0.877 vs 0.888 (RF better by 0.011). LightGBM never clearly beats RF. Tuned XGBoost: +0.011 / -0.005. No consistent winner.
 2. **Without LCD/LFS** (R² falls to about 0.6): best non-graph XGBoost 0.613 (random15) / 0.649 (hubs); best graph GNN 0.594 / 0.588 (gap 0.019 / 0.062). The 0.019 gap is within 0.02 only on random15, and that GNN is the residual GCN whose no-edge version scores 0.590: the graph itself adds nothing. Every graph vs. no-edge paired comparison is zero or negative, with and without LCD/LFS.
@@ -54,7 +64,7 @@ Seeds 0-4, both test sets; "within seed noise" = |mean paired difference| <= the
 ## Regenerate
 ```bash
 python scripts/export_traceable_results.py          # copies outputs/results -> results/, writes MANIFEST.csv
-python scripts/build_mofgalaxynet_comparison.py     # needs results/server_runs/server_molt5_2026-11-20/per_run_results.csv
+python scripts/build_mofgalaxynet_comparison.py     # needs results/earlier_experiments/server_runs/server_molt5_2026-11-20/per_run_results.csv
 python scripts/export_traceable_results.py          # run again so the manifest lists the comparison files
 ```
 The server runs themselves are regenerated by opening the notebook named in the table on a machine with MOFCSD.csv and the embedding `.npz` files, setting the profile/overrides recorded in `run_metadata.json`, and Run All (delete `per_run_results.csv` first for a clean run). Step 5/6 CSVs: run the scripts above with the arguments in their `--help` and the log files in `outputs/logs/`.

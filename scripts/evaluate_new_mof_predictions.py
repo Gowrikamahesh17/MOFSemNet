@@ -7,7 +7,7 @@ src.demo.predictor exactly like a user's MOF, and the predictions are scored aga
 not affected (their predictions do not depend on the graph) and are not re-scored.
 
 Usage:  PYTHONPATH=. python scripts/evaluate_new_mof_predictions.py [--n-test 400] [--mode with_pore]
-Writes  results/predictions/new_mof_accuracy.csv
+Writes  results/4_demo_models/new_mof_accuracy.csv
 """
 
 import argparse
@@ -59,9 +59,9 @@ def main() -> None:
                     print(f"[{time.time() - t0:5.0f}s] {mode} {g} k={k} {pr}: " + ", ".join(
                         f"{r_['model_id'].split('__')[-1]} {r_['r2_as_new_mof']:.3f} (orig {r_['r2_in_original_graph_same_mofs']:.3f})" for r_ in rows[-len(preds):]), flush=True)
     out = pd.DataFrame(rows)
-    os.makedirs(os.path.join(ROOT, "results/predictions"), exist_ok=True)
-    out.to_csv(os.path.join(ROOT, "results/predictions/new_mof_accuracy.csv"), index=False)
-    print(out.groupby(["mode", "model_id"]).size().shape, "rows written to results/predictions/new_mof_accuracy.csv")
+    os.makedirs(os.path.join(ROOT, "results/4_demo_models"), exist_ok=True)
+    out.to_csv(os.path.join(ROOT, "results/4_demo_models/new_mof_accuracy.csv"), index=False)
+    print(out.groupby(["mode", "model_id"]).size().shape, "rows written to results/4_demo_models/new_mof_accuracy.csv")
 
 
 if __name__ == "__main__":

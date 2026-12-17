@@ -1,0 +1,47 @@
+# MOFSemNet on a single Google Cloud VM: the web app (port 8000, internal only) behind Caddy,
+# which adds HTTPS and a password. See docs/DEPLOY_GCP.md.
+#
+#   cd ~/MOFSemNet
+#   DOMAIN=34-123-45-67.sslip.io PROF_HASH='<output of: docker run --rm caddy caddy hash-password --plaintext "the-password">' \
+#     docker compose -f deploy/gcp/docker-compose.gcp.yml up -d --build
+services:
+  webapp:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.webapp
+    expose:
+      - "8000"
+    volumes:
+      - ../../data:/app/data
+      - ../../outputs:/app/outputs
+      - ../../content:/app/content
+      - hf_cache:/app/hf_cache          # downloaded ChemBERTa / MolT5 weights survive restarts
+    environment:
+      - MOFSEMNET_DEMO_MODEL=chemberta
+      - MOFSEMNET_CORS_ORIGINS=https://${DOMAIN}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/api/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN}
+      - PROF_HASH=${PROF_HASH}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data              # keeps the HTTPS certificate
+    depends_on:
+      - webapp
+    restart: unless-stopped
+
+volumes:
+  hf_cache:
+  caddy_data:

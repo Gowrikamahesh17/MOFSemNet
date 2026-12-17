@@ -6,9 +6,9 @@ The feature, graph and model code is taken from that same notebook (its setup ce
 
 Writes
   outputs/results/predictions_all_models.csv.gz   one row per MOF: split, true PLD and the prediction of all 286 models
-  results/predictions/predictions_summary.csv     one row per MOF: true PLD and the headline models' predictions with 90% intervals
+  results/4_demo_models/predictions_summary.csv     one row per MOF: true PLD and the headline models' predictions with 90% intervals
                                                   (headline models chosen by VALIDATION R2, never test)
-  results/predictions/headline_models.csv         which models those are, with their saved test scores
+  results/4_demo_models/headline_models.csv         which models those are, with their saved test scores
 
 Usage:  PYTHONPATH=. python scripts/export_model_predictions.py [--models-dir outputs/models/mofsemnet_models]
 """
@@ -41,7 +41,7 @@ def load_notebook_setup(notebook, data_path, emb_dir, scratch):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--models-dir", default=os.path.join(ROOT, "outputs/models/mofsemnet_models"))
-    ap.add_argument("--notebook", default=os.path.join(ROOT, "MOFSemNet_server_save_models.ipynb"))
+    ap.add_argument("--notebook", default=os.path.join(ROOT, "notebooks/MOFSemNet_server_save_models.ipynb"))
     ap.add_argument("--data", default=os.path.join(ROOT, "data/raw/MOFCSD.csv"))
     ap.add_argument("--emb-dir", default=os.path.join(ROOT, "data/embeddings"))
     args = ap.parse_args()
@@ -99,7 +99,7 @@ def main() -> None:
     print(f"predicted with {len(res)} models; largest difference to the saved test R2: {max_gap:.1e}")
 
     os.makedirs(os.path.join(ROOT, "outputs/results"), exist_ok=True)
-    os.makedirs(os.path.join(ROOT, "results/predictions"), exist_ok=True)
+    os.makedirs(os.path.join(ROOT, "results/4_demo_models"), exist_ok=True)
     out.round(4).to_csv(os.path.join(ROOT, "outputs/results/predictions_all_models.csv.gz"), index=False, compression="gzip")
 
     # headline models, chosen by validation R2 (never test)
@@ -112,20 +112,20 @@ def main() -> None:
             picks.append({"mode": mode, "role": label, **best[["model_id", "model", "graph", "k", "pruning", "val_r2", "test_r2", "test_mae", "test_rmse",
                                                                  "interval_halfwidth_90"]].to_dict()})
     picks = pd.DataFrame(picks)
-    picks.to_csv(os.path.join(ROOT, "results/predictions/headline_models.csv"), index=False)
+    picks.to_csv(os.path.join(ROOT, "results/4_demo_models/headline_models.csv"), index=False)
     summ = out[["refcode", "linker_smiles", "metal", "split", "true_pld"]].copy()
     for p in picks.itertuples():
         col = f"{p.mode}__{p.role.replace(' ', '_').replace(',', '')}"
         summ[col + "__pred"] = out[p.model_id].round(3)
         summ[col + "__low90"] = (out[p.model_id] - p.interval_halfwidth_90).clip(lower=0).round(3)
         summ[col + "__high90"] = (out[p.model_id] + p.interval_halfwidth_90).round(3)
-    summ.to_csv(os.path.join(ROOT, "results/predictions/predictions_summary.csv"), index=False)
+    summ.to_csv(os.path.join(ROOT, "results/4_demo_models/predictions_summary.csv"), index=False)
     test = summ[summ.split == "test"]
     cover = {c[:-6]: float(((test["true_pld"] >= test[c[:-6] + "__low90"]) & (test["true_pld"] <= test[c[:-6] + "__high90"])).mean())
              for c in summ.columns if c.endswith("__pred")}
     print(picks[["mode", "role", "model_id", "val_r2", "test_r2"]].to_string(index=False))
     print("90% interval coverage on the test MOFs:", {k: round(v, 3) for k, v in cover.items()})
-    print(f"wrote outputs/results/predictions_all_models.csv.gz and results/predictions/ ({(time.time() - t0) / 60:.1f} min)")
+    print(f"wrote outputs/results/predictions_all_models.csv.gz and results/4_demo_models/ ({(time.time() - t0) / 60:.1f} min)")
 
 
 if __name__ == "__main__":

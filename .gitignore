@@ -246,3 +246,12 @@ papers/*.pdf
 docs/*.pdf
 docs/*.docx
 docs/*.md 
+# tracked: the README links to it
+!docs/DEPLOY_GCP.md
+
+# Model weights and archives of them: not committed (uploaded separately)
+*.joblib
+*.safetensors
+*.cbm
+*.onnx
+*.zip

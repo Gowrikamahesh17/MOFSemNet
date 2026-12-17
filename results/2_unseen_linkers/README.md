@@ -3,8 +3,9 @@
 Reproduce from the repository root:
 
 ```
-python scripts/check_dataset_columns.py
-PYTHONPATH=. python scripts/evaluate_unseen_linkers.py    # about 20 minutes on a laptop CPU
+PYTHONPATH=. python scripts/check_dataset_columns.py
+PYTHONPATH=. python scripts/evaluate_unseen_linkers.py    # under an hour on a laptop CPU
+python scripts/import_server_results.py outputs/server_checks_run.zip --overwrite
 ```
 
 ## 1. Pore columns (14,296 MOFs)
@@ -15,7 +16,7 @@ PYTHONPATH=. python scripts/evaluate_unseen_linkers.py    # about 20 minutes on 
 | Pore Limiting Diameter / Largest Cavity Diameter | 0.867 | 0.907 | 0.00% | 0.5% | 100.00% | 1.304 |
 | Largest Free Sphere / Largest Cavity Diameter | 0.995 | 0.995 | 37.15% | 84.7% | 62.85% | 0.005 |
 
-Scatter plots: `column_scatter.png`. Value ranges: `column_summary.csv`.
+Scatter plots: [column_scatter.png](../1_column_check/column_scatter.png). Value ranges: `column_summary.csv`, in the same folder.
 
 - The target (Pore Limiting Diameter) is not among the model inputs, and neither input column is a copy of it.
 - `Largest Free Sphere` is very close to `Largest Cavity Diameter`.
@@ -92,6 +93,13 @@ inputs (not test PLD values) are visible to the graph models.
 | Residual GCN | no edges (pair of MolT5 graph) | 1.227 ± 0.032 | 2.060 ± 0.126 | 0.507 ± 0.035 | 0.899 ± 0.007 | 5.46 |
 | GraphSAGE | hybrid ChemBERTa graph, k=3 | 1.257 ± 0.014 | 2.010 ± 0.111 | 0.529 ± 0.049 | 0.894 ± 0.008 | 5.40 |
 | Residual GCN | MolT5 graph, k=10 | 1.235 ± 0.038 | 2.017 ± 0.100 | 0.527 ± 0.031 | 0.901 ± 0.007 | 5.48 |
+
+The run also fits each GNN on the MOFGalaxyNet-regression graph; that comparison is in
+[../3_mofgalaxynet_baseline/](../3_mofgalaxynet_baseline/README.md). `results_summary.csv` holds all models, and `run_config.json` the settings, data hash and software versions.
+
+`predictions.csv.gz` has one row per MOF, fit and seed, for the calibration and test MOFs: `split` (linker or random), `seed`, `mode`,
+`family`, `model`, `graph`, `refcode`, `partition` (calibration or test), `true_pld`, `predicted_pld`. With it, the intervals and all
+metrics can be recomputed.
 
 ## 4. Prediction intervals
 

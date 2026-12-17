@@ -41,20 +41,20 @@ def main() -> None:
     rows = []
 
     def record(rel: Path, script: str, config: str, seeds: str, note: str = "") -> None:
-        n = len(pd.read_csv(DST / rel)) if rel.suffix == ".csv" else ""
+        n = len(pd.read_csv(DST / rel)) if rel.name.endswith((".csv", ".csv.gz")) else ""
         rows.append(dict(file=str(Path("results") / rel), n_rows=n, script_or_notebook=script, configuration=config,
                          data_version=f"MOFCSD.csv sha256 {DATA_SHA}…", seeds=seeds, git_commit=commit,
                          uncommitted_changes_to_code=dirty, note=note))
 
     for folder, notebook in SERVER_NOTEBOOKS.items():
-        out = DST / "server_runs" / folder
+        out = DST / "earlier_experiments/server_runs" / folder
         out.mkdir(parents=True, exist_ok=True)
         for name in ("per_run_results.csv", "aggregated_results.csv", "graph_vs_no_graph.csv", "run_metadata.json", "README.txt", notebook,
                      "extra_comparison_table.csv", "extra_paired_differences.csv", "extra_q2_graph_vs_nongraph.csv"):
             if (SRC / folder / name).exists():
                 shutil.copy2(SRC / folder / name, out / name)
         meta = json.load(open(out / "run_metadata.json"))
-        cfg = f"results/server_runs/{folder}/run_metadata.json (profile={meta['profile']}, test_sets={meta['config']['test_sets']}, language_models={meta['config']['language_models']})"
+        cfg = f"results/earlier_experiments/server_runs/{folder}/run_metadata.json (profile={meta['profile']}, test_sets={meta['config']['test_sets']}, language_models={meta['config']['language_models']})"
         for name in ("per_run_results.csv", "aggregated_results.csv", "graph_vs_no_graph.csv", "extra_comparison_table.csv",
                      "extra_paired_differences.csv", "extra_q2_graph_vs_nongraph.csv"):
             if not (out / name).exists():
@@ -64,26 +64,30 @@ def main() -> None:
                     "extra_q2_graph_vs_nongraph.csv": "best graph GNN vs best non-graph model, with and without LCD/LFS",
                     "per_run_results.csv": "one row per configuration x seed; run_id is the key",
                     "aggregated_results.csv": "mean/std over seeds", "graph_vs_no_graph.csv": "each graph run minus the same model with no edges"}[name]
-            record(Path("server_runs") / folder / name, f"results/server_runs/{folder}/{notebook}", cfg, ",".join(map(str, meta["seeds"])), note)
+            record(Path("earlier_experiments/server_runs") / folder / name, f"results/earlier_experiments/server_runs/{folder}/{notebook}", cfg, ",".join(map(str, meta["seeds"])), note)
 
     for f in sorted(SRC.glob("*.csv")):
         script = next((s for prefix, s in STEP_SCRIPT.items() if f.name.startswith(prefix)), "")
         sub = "step5" if f.name.startswith(("step5_", "step5b_")) else "step6"
-        (DST / sub).mkdir(parents=True, exist_ok=True)
-        shutil.copy2(f, DST / sub / f.name)
-        record(Path(sub) / f.name, script, f"command-line arguments in {script}; model/test set in the file name (…_hubs = Case Study 2 hub test set)",
+        (DST / "earlier_experiments" / sub).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, DST / "earlier_experiments" / sub / f.name)
+        record(Path("earlier_experiments") / sub / f.name, script, f"command-line arguments in {script}; model/test set in the file name (…_hubs = Case Study 2 hub test set)",
                SEEDS if "per_seed" in f.name or sub != "step6" else SEEDS, "")
 
-    comp = DST / "mofgalaxynet_vs_mofsemnet"
+    comp = DST / "3_mofgalaxynet_baseline"
     for f in sorted(comp.glob("*.csv")):
-        record(Path("mofgalaxynet_vs_mofsemnet") / f.name, "scripts/build_mofgalaxynet_comparison.py",
-               "reads results/server_runs/server_molt5_2026-11-20/per_run_results.csv", SEEDS, "regression MOFGalaxyNet baseline vs MOFSemNet")
+        record(Path("3_mofgalaxynet_baseline") / f.name, "scripts/build_mofgalaxynet_comparison.py",
+               "reads results/earlier_experiments/server_runs/server_molt5_2026-11-20/per_run_results.csv", SEEDS, "regression MOFGalaxyNet baseline vs MOFSemNet")
 
     pred_scripts = {"new_mof_accuracy.csv": "scripts/evaluate_new_mof_predictions.py"}
-    for f in sorted((DST / "predictions").glob("*.csv")) if (DST / "predictions").exists() else []:
-        record(Path("predictions") / f.name, pred_scripts.get(f.name, "scripts/export_model_predictions.py"),
+    for f in sorted((DST / "4_demo_models").glob("*.csv")) if (DST / "4_demo_models").exists() else []:
+        record(Path("4_demo_models") / f.name, pred_scripts.get(f.name, "scripts/export_model_predictions.py"),
                "saved models from MOFSemNet_server_save_models.ipynb (outputs/models/mofsemnet_models, manifest.json)", "0",
                "predictions of the saved demo models")
+    for folder, script in (("1_column_check", "scripts/check_dataset_columns.py"), ("2_unseen_linkers", "scripts/evaluate_unseen_linkers.py")):
+        for f in sorted((DST / folder).rglob("*.csv*")):
+            record(f.relative_to(DST), script, "settings in src/experiments/ and run_config.json where present",
+                   SEEDS if folder.startswith("2") else "none (no randomness)", "supervisor checks")
     pd.DataFrame(rows).to_csv(DST / "MANIFEST.csv", index=False)
     print(f"copied results into {DST.relative_to(ROOT)}; MANIFEST.csv lists {len(rows)} files (commit {commit[:8]}, code uncommitted: {dirty})")
 

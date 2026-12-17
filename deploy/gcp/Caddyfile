@@ -1,0 +1,8 @@
+# HTTPS (automatic certificate) + one shared login in front of the app.
+{$DOMAIN} {
+	basicauth {
+		professor {$PROF_HASH}
+	}
+	encode gzip
+	reverse_proxy webapp:8000
+}

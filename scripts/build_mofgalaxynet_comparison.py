@@ -9,8 +9,8 @@ Definition used (agreed in the supervisor's e-mail: "MOFSemNet without the LLM a
 
 Both are scored on identical splits (test set + seed) with MAE, RMSE and R2. Each row is traced to the notebook
 run (run_id, per-run CSV, data hash, split state). Run:  python scripts/build_mofgalaxynet_comparison.py
-Reads  results/server_runs/server_molt5_2026-11-20/per_run_results.csv  (the run that contains every other run's ids)
-Writes results/mofgalaxynet_vs_mofsemnet/{per_seed,summary,paired,headline}.csv
+Reads  results/earlier_experiments/server_runs/server_molt5_2026-11-20/per_run_results.csv  (the run that contains every other run's ids)
+Writes results/3_mofgalaxynet_baseline/{per_seed,summary,paired,headline}.csv
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "results/server_runs/server_molt5_2026-11-20/per_run_results.csv"
-OUT = ROOT / "results/mofgalaxynet_vs_mofsemnet"
+SRC = ROOT / "results/earlier_experiments/server_runs/server_molt5_2026-11-20/per_run_results.csv"
+OUT = ROOT / "results/3_mofgalaxynet_baseline"
 SCRIPT = "scripts/build_mofgalaxynet_comparison.py"
-NOTEBOOK = "results/server_runs/server_molt5_2026-11-20/MOFSemNet_server_molt5.ipynb"
-CONFIG = "results/server_runs/server_molt5_2026-11-20/run_metadata.json"
+NOTEBOOK = "results/earlier_experiments/server_runs/server_molt5_2026-11-20/MOFSemNet_server_molt5.ipynb"
+CONFIG = "results/earlier_experiments/server_runs/server_molt5_2026-11-20/run_metadata.json"
 SPLIT_STATE = 42  # random15 test set; cs2_hubs is deterministic (Louvain seed 42)
 MATCH = ["model", "graph_type_family", "k", "sparsify", "retention", "bh_weights", "test_set", "seed"]
 
